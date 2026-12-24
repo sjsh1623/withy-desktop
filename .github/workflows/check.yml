@@ -49,7 +49,11 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # 러너의 윈도우 11은 처음 설정 화면이 바탕을 가리고 있다. 치워야 창이 찍힌다.
+          Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "resolution: $_" }
+          Get-Process | Where-Object MainWindowTitle | ForEach-Object { Write-Host "window: $($_.ProcessName) $($_.MainWindowTitle)" }
           npx electron-builder --win nsis --x64 --publish never
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $setup = Get-ChildItem release\*-Setup-*.exe | Select-Object -First 1
@@ -65,5 +69,64 @@ jobs:
         with:
           name: smoke-${{ matrix.label }}
           path: smoke
+          retention-days: 14
+          if-no-files-found: warn
+
+  # 스토어판을 시험용 이름으로 만들어 윈도우에 등록하고 켜 본다. 스토어에 낼 때와 다른 건 이름뿐이다.
+  store:
+    name: windows-store
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Build appx
+        run: >
+          npx electron-builder --win appx --x64 --arm64 --publish never
+          -c.appx.identityName=AndrewStudio.WithyCheck
+          "-c.appx.publisher=CN=WithyCheck"
+          "-c.appx.publisherDisplayName=Andrew Studio"
+      - name: Register and open
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $kit = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makeappx.exe' | Sort-Object FullName | Select-Object -Last 1
+          $pkg = Join-Path $env:RUNNER_TEMP 'pkg'
+          $appx = Get-ChildItem release\*-store-x64.appx | Select-Object -First 1
+          & $kit.FullName unpack /o /p $appx.FullName /d $pkg | Select-Object -Last 2
+          Get-Content "$pkg\AppxManifest.xml"
+          Get-ChildItem $pkg -Filter *.pri | ForEach-Object { Write-Host "pri: $($_.Name) $($_.Length)" }
+          & (Join-Path $kit.DirectoryName 'makepri.exe') dump /if "$pkg\resources.pri" /of "$env:RUNNER_TEMP\pri.xml" /o | Out-Null
+          Select-String -Path "$env:RUNNER_TEMP\pri.xml" -Pattern 'AppName|위디|>Withy<' | ForEach-Object { Write-Host $_.Line.Trim() }
+          reg add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+          Add-AppxPackage -Register "$pkg\AppxManifest.xml"
+          $app = Get-AppxPackage -Name AndrewStudio.WithyCheck
+          Get-StartApps | Where-Object AppID -like 'AndrewStudio.WithyCheck*' | Format-List
+
+          # 스토어 앱은 명령줄 환경을 물려받지 않아서 사용자 환경 변수로 넣는다.
+          $out = Join-Path $PWD 'smoke\store'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          [Environment]::SetEnvironmentVariable('WITHY_SMOKE', $out, 'User')
+          [Environment]::SetEnvironmentVariable('WITHY_URL', 'http://127.0.0.1:4173/withy/home?full', 'User')
+          Start-Process node -ArgumentList 'test/server.js', '4173' -WindowStyle Hidden
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { }
+          Start-Process "shell:AppsFolder\$($app.PackageFamilyName)!Withy"
+          for ($i = 0; $i -lt 120 -and -not (Test-Path "$out\result.json"); $i++) { Start-Sleep 1 }
+          Start-Sleep 3
+          Get-Content "$out\result.json" -Encoding UTF8
+          $r = Get-Content "$out\result.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+          if (-not $r.store) { throw 'process.windowsStore 가 켜지지 않았다' }
+          if ($r.checks.PSObject.Properties.Value | Where-Object { $_ -ne 'ok' }) { throw '점검에서 어긋난 게 있다' }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-windows-store
+          path: |
+            smoke
+            !smoke/**/userdata
           retention-days: 14
           if-no-files-found: warn

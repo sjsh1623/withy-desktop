@@ -96,7 +96,8 @@ portable:
 appx:
   artifactName: Withy-${version}-store-${arch}.${ext}
   applicationId: Withy
-  displayName: Withy
+  # 한국어 윈도우에는 '위디', 나머지에는 'Withy' — build/appx/Resources.lang-*.resw
+  displayName: ms-resource:AppName
   languages: [ko-KR, en-US]
   backgroundColor: "#FEFDFD"
   minVersion: 10.0.19041.0

@@ -78,7 +78,6 @@ async function run_(ctx) {
       const s = document.getElementById('withy-strip');
       const o = navigator.windowControlsOverlay;
       const r = o && o.visible ? o.getTitlebarAreaRect() : null;
-      const f = document.elementFromPoint(300, 60);
       return {
         shell: window.withyDesktop && withyDesktop.shell, platform: window.withyDesktop && withyDesktop.platform,
         node: typeof require + typeof process, title: document.title,
@@ -86,8 +85,7 @@ async function run_(ctx) {
         bodyTop: getComputedStyle(document.body).paddingTop,
         titlebar: r && { x: r.x, width: r.width, height: r.height, window: innerWidth },
         dark: matchMedia('(prefers-color-scheme: dark)').matches,
-        standalone: ['fullscreen','standalone','window-controls-overlay','browser'].filter(m => matchMedia('(display-mode: ' + m + ')').matches),
-        under: f && f.tagName, lang: navigator.language,
+        lang: navigator.language,
       };
     })()`);
     check('창 제목은 앱 이름', ['위디', 'Withy'].includes(win.getTitle()), win.getTitle());
@@ -153,8 +151,14 @@ async function run_(ctx) {
       win.close();
       await until('닫으면 숨음', () => !win.isDestroyed() && !win.isVisible());
       if (Notification.isSupported()) {
+        const show = Notification.prototype.show;
+        out.notification = [];
+        Notification.prototype.show = function () {
+          for (const e of ['show', 'failed']) this.on(e, (_e, why) => out.notification.push([this.title, e, why].filter(Boolean).join(' ')));
+          show.call(this);
+        };
         await js(q, `withyDesktop.notify({ title: '민준', body: '저녁에 장 보고 들어갈게', routePath: '/chat' })`);
-        await wait(1500);
+        await wait(2500);
         await shoot('notify');
       }
       item('CommandOrControl+2').click();
@@ -163,7 +167,7 @@ async function run_(ctx) {
 
       win.setFullScreen(true);
       await wait(2500);
-      out.fullscreen = await js(win, `['fullscreen','standalone','browser'].filter(m => matchMedia('(display-mode: ' + m + ')').matches)`);
+      out.fullscreen = await js(win, `({ overlay: !!(navigator.windowControlsOverlay && navigator.windowControlsOverlay.visible) })`);
       await shoot('fullscreen', win);
       win.setFullScreen(false);
       await wait(2000);

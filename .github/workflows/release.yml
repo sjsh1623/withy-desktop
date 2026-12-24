@@ -1,29 +1,23 @@
 name: release
 
-# Builds the Withy desktop client and publishes the installers as a GitHub
-# Release you can download from this repo's Releases tab.
+# 설치 파일을 만들어 GitHub 릴리스에 올린다.
 #
-# Trigger:
-#   git tag v1.0.0 && git push origin v1.0.0
-#   …or run it manually from the Actions tab with a version input.
+#   공개:           git tag v1.1.0 && git push origin v1.1.0
+#   만들어 보기만:  gh workflow run release.yml --ref <브랜치>     (publish 는 기본이 꺼짐)
 #
-# This repo holds only the Electron shell. The UI it displays lives in the
-# `tossa` repo (web/) and ships through that repo's own deploy pipeline — a
-# release here never needs a web deploy, and a web deploy never needs a
-# release here. See CLAUDE.md.
+# 이 레포에는 껍데기만 있다. 화면은 tossa 레포의 web/ 이고 그쪽 배포로 나간다(CLAUDE.md).
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       version:
-        description: '릴리스 버전 (예: 1.0.1). 비우면 package.json 값을 씁니다.'
+        description: '버전(예: 1.1.0). 비우면 package.json 값.'
         required: false
         type: string
       publish:
-        description: '끄면 설치본만 만들어 보고 릴리스는 공개하지 않습니다.'
+        description: '켜면 릴리스까지 공개한다. 끄면 설치 파일만 만들어 본다.'
         required: false
         default: false
         type: boolean
@@ -39,51 +33,42 @@ jobs:
   build:
     name: build (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          # One macOS job covers both slices — Apple Silicon and Intel.
-          - os: macos-latest
-            label: macOS (arm64 + x64)
-            args: --mac --arm64 --x64
-          - os: windows-latest
-            label: Windows (x64)
-            args: --win --x64
+          - { os: macos-latest, label: mac }
+          - { os: windows-latest, label: windows }
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
 
+      # 설치 파일 이름과 자동 업데이트 정보가 package.json 버전에서 나온다. 태그와 어긋나면
+      # 설치된 앱이 새 버전을 못 알아본다.
       - name: Resolve version
+        id: version
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          # Tag `v1.2.3` → 1.2.3. Manual runs can pass a version input.
-          # Keeping package.json in sync matters: electron-builder stamps the
-          # artifact filenames and the updater feed from it, so a drifting
-          # version silently ships installers that never see each other.
-          if [ -n "${{ inputs.version }}" ]; then
-            VERSION="${{ inputs.version }}"
-          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/v}"
-          else
-            VERSION="$(node -p "require('./package.json').version")"
+          if [ -n "$INPUT_VERSION" ]; then VERSION="${INPUT_VERSION#v}"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION="${GITHUB_REF#refs/tags/v}"
+          else VERSION="$(node -p "require('./package.json').version")"
           fi
-          echo "Building Withy desktop $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           npm version "$VERSION" --no-git-tag-version --allow-same-version
 
-      - name: Install
-        run: npm ci
+      - run: npm ci
 
-      # The Google desktop client id/secret are injected here rather than
-      # committed: an installed-app client must ship its secret inside the
-      # binary, but GitHub push protection (correctly) refuses to take one into
-      # a public repo's history. Without this step Google sign-in fails with
-      # "client_secret is missing".
+      # 구글 데스크탑 클라이언트 값은 앱 안에 들어가야 하지만 공개 레포에는 남기지 않는다.
       - name: Write Google desktop credentials
         shell: bash
         env:
@@ -91,16 +76,8 @@ jobs:
           WITHY_GOOGLE_CLIENT_SECRET: ${{ secrets.WITHY_GOOGLE_CLIENT_SECRET }}
         run: node scripts/write-google-secret.js
 
-      # Signed with the Developer ID cert (MAC_CSC_LINK) and notarized through
-      # the App Store Connect API key. Both are mandatory: 1.0.0 shipped merely
-      # ad-hoc signed, which satisfies Apple Silicon's exec requirement but is
-      # still quarantined by Gatekeeper — the download simply would not open.
-      # Fail the build rather than publish an installer nobody can use.
-      #
-      # The .p8 is stored base64-encoded because GitHub secrets mangle
-      # multi-line values, and @electron/notarize wants a *path* — so it is
-      # written to the runner temp dir (wiped with the job), never to the
-      # workspace where upload-artifact could sweep it into a release.
+      # Developer ID 서명과 애플 공증. 둘 중 하나라도 없으면 다른 사람의 맥에서 안 열리므로
+      # 만들지 않고 멈춘다. 공증은 몇 분씩 걸리니 계정 상태부터 물어보고, 안 되면 까닭을 그대로 보인다.
       - name: Build (macOS)
         if: runner.os == 'macOS'
         shell: bash
@@ -113,23 +90,27 @@ jobs:
         run: |
           for v in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_P8 APPLE_API_KEY_ID APPLE_API_ISSUER; do
             if [ -z "${!v}" ]; then
-              echo "::error::$v is not set — the resulting app could not be installed on macOS. See README 서명."
+              echo "::error::$v 비밀값이 없어요. README '서명'을 보세요."
               exit 1
             fi
           done
-          KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
-          printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$KEY_PATH"
-          chmod 600 "$KEY_PATH"
-          export APPLE_API_KEY="$KEY_PATH"
-          echo "--- certificate"
-          printf '%s' "$CSC_LINK" | base64 --decode > "$RUNNER_TEMP/dev.p12"
-          openssl pkcs12 -in "$RUNNER_TEMP/dev.p12" -clcerts -nokeys -passin env:CSC_KEY_PASSWORD -legacy 2>/dev/null \
-            | openssl x509 -noout -subject -enddate || echo "p12 not readable with openssl"
-          rm -f "$RUNNER_TEMP/dev.p12"
-          echo "--- notary service"
-          xcrun notarytool history --key "$KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" 2>&1 | head -12 || true
-          npx electron-builder ${{ matrix.args }} --publish never
-          rm -f "$KEY_PATH"
+          export APPLE_API_KEY="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$APPLE_API_KEY"
+          chmod 600 "$APPLE_API_KEY"
+
+          if ! xcrun notarytool history --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" > "$RUNNER_TEMP/notary.txt" 2>&1; then
+            echo "::error::애플 공증 서버가 받아 주지 않아요. 아래 글을 보세요(약관 동의가 끝났으면 developer.apple.com에서 다시 동의)."
+            cat "$RUNNER_TEMP/notary.txt"
+            exit 1
+          fi
+
+          npx electron-builder --mac --publish never
+
+          for app in release/mac*/Withy.app; do
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+          done
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
@@ -141,12 +122,29 @@ jobs:
           for v in CSC_LINK CSC_KEY_PASSWORD; do
             if [ -z "${!v}" ]; then unset "$v"; fi
           done
-          npx electron-builder ${{ matrix.args }} --publish never
+          npx electron-builder --win --publish never
 
-      - name: Collect installers
-        uses: actions/upload-artifact@v7
+      # 스토어 값은 개발자 등록을 마쳐야 나온다. 그 전에는 건너뛴다(docs/windows-store.md).
+      - name: Build for Microsoft Store
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          IDENTITY_NAME: ${{ vars.WIN_STORE_IDENTITY_NAME || secrets.WIN_STORE_IDENTITY_NAME }}
+          PUBLISHER: ${{ vars.WIN_STORE_PUBLISHER || secrets.WIN_STORE_PUBLISHER }}
+          PUBLISHER_NAME: ${{ vars.WIN_STORE_PUBLISHER_NAME || secrets.WIN_STORE_PUBLISHER_NAME }}
+        run: |
+          if [ -z "$IDENTITY_NAME" ] || [ -z "$PUBLISHER" ] || [ -z "$PUBLISHER_NAME" ]; then
+            echo "::notice::스토어 값이 아직 없어서 스토어판은 만들지 않아요. docs/windows-store.md를 보세요."
+            exit 0
+          fi
+          npx electron-builder --win appx --x64 --arm64 --publish never \
+            "-c.appx.identityName=$IDENTITY_NAME" \
+            "-c.appx.publisher=$PUBLISHER" \
+            "-c.appx.publisherDisplayName=$PUBLISHER_NAME"
+
+      - uses: actions/upload-artifact@v7
         with:
-          name: withy-desktop-${{ runner.os }}
+          name: installers-${{ matrix.label }}
           retention-days: 14
           if-no-files-found: error
           path: |
@@ -155,6 +153,15 @@ jobs:
             release/*.exe
             release/*.blockmap
             release/latest*.yml
+
+      # 스토어판은 서명이 없어서 내려받아도 설치되지 않는다. 릴리스에 올리지 않고 따로 둔다.
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: microsoft-store
+          retention-days: 30
+          if-no-files-found: ignore
+          path: release/*.appx
 
   release:
     name: publish release
@@ -167,34 +174,25 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dist
+          pattern: installers-*
           merge-multiple: true
 
-      - name: List artifacts
-        run: ls -lh dist
+      - run: ls -lh dist
 
-      - name: Publish
-        uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@v3
         with:
-          # Manual runs have no tag to attach to — fall back to a versioned one.
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v0.0.{0}', github.run_number) }}
-          name: Withy Desktop ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.run_number }}
-          draft: false
-          prerelease: false
+          tag_name: v${{ needs.build.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: 위디 데스크탑 ${{ needs.build.outputs.version }}
           files: dist/*
+          fail_on_unmatched_files: true
           body: |
-            ## 내려받기
-
-            | 기기 | 파일 |
+            | 컴퓨터 | 파일 |
             |---|---|
-            | Mac (Apple Silicon — M1 이상) | `Withy-<버전>-mac-arm64.dmg` |
-            | Mac (Intel) | `Withy-<버전>-mac-x64.dmg` |
-            | Windows 10/11 (설치형) | `Withy-Setup-<버전>.exe` |
-            | Windows (설치 없이 실행) | `Withy-<버전>-portable.exe` |
+            | 맥 (M1 이상) | `Withy-${{ needs.build.outputs.version }}-mac-arm64.dmg` |
+            | 맥 (인텔) | `Withy-${{ needs.build.outputs.version }}-mac-x64.dmg` |
+            | 윈도우 10 · 11 | `Withy-Setup-${{ needs.build.outputs.version }}.exe` |
+            | 윈도우 (설치 없이 쓰기) | `Withy-${{ needs.build.outputs.version }}-portable.exe` |
 
-            ### macOS
-            Apple Developer ID로 서명하고 Apple 공증(notarization)까지 받았습니다.
-            받아서 `/Applications` 에 넣고 그냥 열면 됩니다 — 터미널 명령이 필요 없습니다.
-
-            ### Windows 첫 실행
-            코드 서명 인증서가 없어 SmartScreen이 "알 수 없는 게시자"로 막습니다.
-            **추가 정보 → 실행**을 누르세요.
+            - 맥: macOS 13부터 쓸 수 있어요. 내려받아 응용 프로그램 폴더에 넣고 여세요.
+            - 윈도우: 처음 열 때 "Windows의 PC 보호" 창이 뜨면 **추가 정보**를 누르고 **실행**을 누르세요.

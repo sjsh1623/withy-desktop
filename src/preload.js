@@ -30,6 +30,7 @@ function subscribe(channel, handler) {
 const STRIP = 38; // frame.js 의 STRIP 과 같아야 한다
 const hasStrip = !process.argv.includes('--withy-window=quick') && process.platform !== 'linux';
 let owned = false;
+let buttonsGone = false; // 전체 화면이면 창 단추가 없으니 띠도 치운다
 
 const on = 'html[data-withy-strip]';
 const STRIP_CSS = `
@@ -49,8 +50,9 @@ ${on} body [style*="position: fixed"][style*="inset: 0px"] { top: ${STRIP}px !im
 function drawStrip() {
   const root = document.documentElement;
   if (!root) return;
-  root.toggleAttribute('data-withy-strip', !owned);
-  if (!owned && !document.getElementById('withy-strip') && document.body) {
+  const show = !owned && !buttonsGone;
+  root.toggleAttribute('data-withy-strip', show);
+  if (show && !document.getElementById('withy-strip') && document.body) {
     const strip = document.createElement('div');
     strip.id = 'withy-strip';
     strip.setAttribute('aria-hidden', 'true');
@@ -67,6 +69,10 @@ if (hasStrip) {
     if (document.body) seen.disconnect();
   });
   seen.observe(document, { childList: true, subtree: true });
+  navigator.windowControlsOverlay?.addEventListener('geometrychange', event => {
+    buttonsGone = !event.visible;
+    drawStrip();
+  });
 }
 
 // ── 웹에 보이는 것 ─────────────────────────────────────────────────────────

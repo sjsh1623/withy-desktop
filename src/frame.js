@@ -27,8 +27,13 @@ function overlay(owned) {
 
 function frameOptions() {
   if (isMac) {
-    // 바탕색을 주지 않아야 웹이 투명하게 그린 곳이 비친다.
-    return { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 }, vibrancy: 'sidebar' };
+    return {
+      titleBarStyle: 'hiddenInset',
+      trafficLightPosition: { x: 20, y: 20 },
+      // 웹이 창 단추 자리를 CSS env(titlebar-area-*)로 알 수 있게. 전체 화면에서는 단추가 사라져 0이 된다.
+      titleBarOverlay: { height: OWNED },
+      vibrancy: 'sidebar', // 바탕색을 주지 않아야 웹이 투명하게 그린 곳이 비친다
+    };
   }
   if (isWin) {
     return {
