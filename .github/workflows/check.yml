@@ -125,6 +125,17 @@ jobs:
           $r = Get-Content "$out\result.json" -Raw -Encoding UTF8 | ConvertFrom-Json
           Write-Host "store=$($r.store) name=$((Get-StartApps | Where-Object AppID -like 'AndrewStudio.WithyCheck*').Name)"
           if (-not $r.store) { throw 'process.windowsStore is false' }
+          # The Start menu name must follow the Windows language: ko -> U+C704 U+B514.
+          Set-WinUserLanguageList -LanguageList ko-KR -Force
+          $probe = @'
+          Add-Type -Namespace W -Name S -MemberDefinition '[System.Runtime.InteropServices.DllImport("shlwapi.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)] public static extern int SHLoadIndirectString(string s, System.Text.StringBuilder b, int n, System.IntPtr r);'
+          $p = (Get-AppxPackage -Name AndrewStudio.WithyCheck).PackageFullName
+          $b = New-Object System.Text.StringBuilder 256
+          $hr = [W.S]::SHLoadIndirectString("@{$p`?ms-resource://AndrewStudio.WithyCheck/Resources/AppName}", $b, 256, [IntPtr]::Zero)
+          ($b.ToString().ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join ' '
+          '@
+          $ko = $probe | powershell -NoProfile -Command -
+          Write-Host "korean name: $ko"
           if ($r.checks.PSObject.Properties.Value | Where-Object { $_ -ne 'ok' }) { throw 'a check failed, see result.json' }
       - uses: actions/upload-artifact@v7
         if: always()
