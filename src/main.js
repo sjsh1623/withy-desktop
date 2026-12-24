@@ -424,7 +424,7 @@ onAuthResult((result, focus) => {
 
 /** 알림과 클립보드만 허용한다. 마이크 · 카메라 · 위치 같은 나머지는 모두 거절. */
 function lockPermissions() {
-  const allowed = new Set(['notifications', 'clipboard-read', 'clipboard-sanitized-write']);
+  const allowed = new Set(['notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']);
   session.defaultSession.setPermissionRequestHandler((wc, permission, done, details) => {
     done(allowed.has(permission) && isInternalUrl(details.requestingUrl || wc.getURL()));
   });
