@@ -142,6 +142,7 @@ async function run_(ctx) {
       ctx.openQuick();
       await until('다시 보임', () => q.isVisible());
       await until('다시 보였다고 알림', () => js(q, 'window.shown === 2'));
+      await wait(400);
       win.focus();
       await until('다른 창을 누르면 숨음', () => !q.isVisible());
 

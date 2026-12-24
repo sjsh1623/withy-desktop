@@ -28,6 +28,7 @@ function createQuick({ url, preload, wire, fallback }) {
   let win = null;
   let loading = null;    // Promise<boolean>
   let loadedAt = 0;
+  let shownAt = 0;
 
   const alive = () => !!win && !win.isDestroyed();
 
@@ -64,7 +65,13 @@ function createQuick({ url, preload, wire, fallback }) {
     win.setAlwaysOnTop(true, 'floating');
     if (isMac) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     wire(win);
-    win.on('blur', hide);
+    // 숨기자마자 다시 부르면 앞서 숨길 때의 blur 가 늦게 와서 새로 띄운 창을 닫아 버린다.
+    // 막 띄운 때의 blur 는 잠깐 뒤에 정말 초점을 잃었는지 보고 정한다.
+    win.on('blur', () => {
+      const early = 150 - (Date.now() - shownAt);
+      if (early <= 0) hide();
+      else setTimeout(() => { if (alive() && !win.isFocused()) hide(); }, early);
+    });
     win.on('hide', () => {
       if (Date.now() - loadedAt > STALE_MS) void load();
     });
@@ -101,6 +108,7 @@ function createQuick({ url, preload, wire, fallback }) {
     if (!alive()) return;
     if (!ok || !usable()) { fallback(); return; }
     place();
+    shownAt = Date.now();
     win.show();
     win.focus();
     // 맥의 'show' 이벤트는 창이 화면에 가려져 있으면 오지 않는다. 보인 자리에서 바로 알린다.

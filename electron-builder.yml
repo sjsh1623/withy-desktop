@@ -6,14 +6,16 @@ directories:
   output: release
   buildResources: build
 
-# The shell is tiny — main/preload/menu + the offline page. The UI itself is
-# the deployed SPA (see src/config.js), so there is no renderer bundle here.
+# 화면은 배포된 웹을 띄우므로(src/config.js) 앱에는 껍데기 코드만 들어간다.
 files:
   - src/**/*
   - package.json
   - "!**/*.map"
 
-# withy://join?code=… — invite links and OAuth returns land back in the app.
+# 크로미엄 글자 자원은 두 언어면 된다(앱이 40MB쯤 작아진다).
+electronLanguages: [ko, en, en-US]
+
+# withy://join?code=… 초대 링크
 protocols:
   - name: Withy
     schemes:
@@ -28,47 +30,32 @@ publish:
 mac:
   category: public.app-category.finance
   icon: build/icon.png
-  # Both Apple Silicon and Intel. dmg is the download people expect; zip is
-  # what electron-updater consumes for delta-free auto-update.
+  # dmg 는 사람이 받는 것, zip 은 자동 업데이트가 받는 것.
   target:
     - target: dmg
-      arch:
-        - arm64
-        - x64
+      arch: [arm64, x64]
     - target: zip
-      arch:
-        - arm64
-        - x64
-  # Ad-hoc signature ("-") is the FLOOR, not a nicety: Apple Silicon refuses to
-  # exec an arm64 binary with no valid signature, and electron-builder leaves
-  # the upstream Electron signature broken once it rewrites the bundle. Without
-  # this the .app dies instantly with "손상되었으므로 열 수 없습니다".
-  #
-  # CI overrides this with a real Developer ID when the signing secrets exist —
-  # see .github/workflows/desktop-release.yml. Ad-hoc still means Gatekeeper
-  # quarantines the download; the README documents the one-line fix.
-  #
-  # …which is exactly what 1.0.0 shipped, and why it wouldn't install: ad-hoc
-  # satisfies the arm64 exec requirement but Gatekeeper still quarantines the
-  # download. A real Developer ID signature + Apple notarization is the only
-  # combination that opens on someone else's Mac with no terminal command.
-  # The certificate reaches CI through MAC_CSC_LINK, notarization through the
-  # App Store Connect API key (APPLE_API_KEY*). Missing either one now fails
-  # the build loudly instead of quietly producing an uninstallable dmg —
-  # see README "서명 없이 빌드하기" for the local escape hatch.
-  # No "Developer ID Application:" prefix — electron-builder rejects it and
-  # picks the certificate type itself from the target.
+      arch: [arm64, x64]
+  # 다른 사람의 맥에서 열리려면 Developer ID 서명과 애플 공증이 둘 다 있어야 한다. 1.0.0은 임시
+  # 서명뿐이라 "손상되었으므로 열 수 없습니다"가 떴다. 인증서는 MAC_CSC_LINK, 공증은 App Store
+  # Connect API 키(APPLE_API_KEY*)로 한다. 서명 없이 만들어 보려면 `npm run pack:unsigned`.
+  # "Developer ID Application:" 을 앞에 붙이면 electron-builder 가 거절한다.
   identity: "Andrew Studio (B7JXA8GGC8)"
   notarize: true
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  minimumSystemVersion: "13.0"
   extendInfo:
-    # No camera/mic/location use — but the SPA can attach receipt images, and
-    # macOS wants a string before it will show the file picker prompt.
     NSHumanReadableCopyright: Copyright © 2026 Andrew Studio
-    LSMinimumSystemVersion: "11.0"
+    CFBundleDevelopmentRegion: en
+    CFBundleLocalizations: [en, ko]
+    LSHasLocalizedDisplayName: true
+  # 한국어 맥에서 이름이 '위디'로 보이게
+  extraResources:
+    - from: build/mac
+      to: .
 
 dmg:
   artifactName: Withy-${version}-mac-${arch}.${ext}
@@ -82,17 +69,13 @@ dmg:
       path: /Applications
 
 win:
-  # Separate art from macOS: Windows applies no mask, so the plate fills the
-  # canvas instead of sitting inside the Dock's 824/1024 safe area.
-  # Both files come from scripts/make-icons.py — don't hand-edit them.
+  # 윈도우는 아이콘에 틀을 씌우지 않아서 판이 그림을 꽉 채운다. scripts/make-icons.py 가 만든다.
   icon: build/icon-win.png
   target:
     - target: nsis
-      arch:
-        - x64
+      arch: [x64]
     - target: portable
-      arch:
-        - x64
+      arch: [x64]
 
 nsis:
   artifactName: Withy-Setup-${version}.${ext}
@@ -106,6 +89,19 @@ nsis:
 
 portable:
   artifactName: Withy-${version}-portable.${ext}
+
+# 마이크로소프트 스토어판. `--win appx` 로 따로 만든다(.github/workflows/release.yml).
+# identityName · publisher · publisherDisplayName 은 개발자 등록 뒤에 나오는 값이라 거기서 넣는다.
+# 순서는 docs/windows-store.md.
+appx:
+  artifactName: Withy-${version}-store-${arch}.${ext}
+  applicationId: Withy
+  displayName: Withy
+  languages: [ko-KR, en-US]
+  backgroundColor: "#FEFDFD"
+  minVersion: 10.0.19041.0
+  maxVersionTested: 10.0.26100.0
+  customExtensionsPath: build/appx-startup.xml
 
 linux:
   icon: build/icon.png

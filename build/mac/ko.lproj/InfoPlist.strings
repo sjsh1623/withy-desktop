@@ -1,0 +1,3 @@
+/* 한국어 맥에서 Finder · 독 · 메뉴 막대 · 알림에 보이는 이름 */
+"CFBundleName" = "위디";
+"CFBundleDisplayName" = "위디";
