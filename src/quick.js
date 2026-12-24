@@ -48,6 +48,7 @@ function createQuick({ url, preload, wire, fallback }) {
       title: t('quickEntry'),
       frame: false,
       transparent: true,
+      hasShadow: false, // 그림자까지 웹이 그린다. 맥이 또 그리면 테두리가 두 겹으로 보인다
       resizable: false,
       maximizable: false,
       minimizable: false,
@@ -132,7 +133,6 @@ function createQuick({ url, preload, wire, fallback }) {
       const b = win.getBounds();
       if (b.height === h) return;
       win.setBounds({ ...b, height: h });
-      if (isMac) win.invalidateShadow(); // 투명한 창의 그림자는 저절로 다시 그려지지 않는다
     },
     /** 서버를 바꾸면 예전 주소의 창은 버린다. */
     reset() {
