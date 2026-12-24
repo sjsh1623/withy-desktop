@@ -106,7 +106,7 @@ jobs:
           Get-Content "$pkg\AppxManifest.xml"
           Get-ChildItem $pkg -Filter *.pri | ForEach-Object { Write-Host "pri: $($_.Name) $($_.Length)" }
           & (Join-Path $kit.DirectoryName 'makepri.exe') dump /if "$pkg\resources.pri" /of "$env:RUNNER_TEMP\pri.xml" /o | Out-Null
-          Select-String -Path "$env:RUNNER_TEMP\pri.xml" -Pattern 'name="AppName"' -Context 0,12 | Out-String | Write-Host
+          Select-String -Path "$env:RUNNER_TEMP\pri.xml" -Pattern 'name="AppName"' -Context 0,8 | Out-String | Write-Host
           reg add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
           Add-AppxPackage -Register "$pkg\AppxManifest.xml"
           $app = Get-AppxPackage -Name AndrewStudio.WithyCheck
@@ -136,6 +136,7 @@ jobs:
           '@
           $ko = $probe | powershell -NoProfile -Command -
           Write-Host "korean name: $ko"
+          if ($ko -ne 'C704 B514') { throw 'the Korean app name is not used' }
           if ($r.checks.PSObject.Properties.Value | Where-Object { $_ -ne 'ok' }) { throw 'a check failed, see result.json' }
       - uses: actions/upload-artifact@v7
         if: always()

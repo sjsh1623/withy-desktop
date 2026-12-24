@@ -107,6 +107,16 @@ async function run_(ctx) {
     const onDev = out.url.includes('//develop.');
     check('운영으로 돌아가기는 개발 서버에서만', labels.includes(t('backToProd')) === onDev, onDev);
 
+    // 개발 서버의 진짜 웹으로 빠른 입력 창을 띄워 본다(로그인 전 안내가 나온다).
+    if (onDev) {
+      ctx.openQuick();
+      const q = await until('빠른 입력 창', () => quick.window()?.isVisible() && quick.window());
+      await wait(1000);
+      out.quick = { url: q.webContents.getURL(), bounds: q.getBounds() };
+      await shoot('quick', q);
+      quick.hide();
+    }
+
     // 예전 웹처럼 그린 시험 화면: 스크롤해도 끌기 띠 밑으로 들어가지 않는지.
     if (/\?classic/.test(out.url)) {
       const top = await js(win, `(scrollTo(0, 500), [document.getElementById('n'), document.getElementById('layer')].map(e => e.getBoundingClientRect().top))`);

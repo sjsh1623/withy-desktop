@@ -106,6 +106,8 @@ appx:
   maxVersionTested: 10.0.26100.0
   customExtensionsPath: build/appx-startup.xml
 
+appxManifestCreated: scripts/appx-one-pri.js
+
 linux:
   icon: build/icon.png
   category: Office
