@@ -1,101 +1,80 @@
 # withy-desktop
 
-Withy의 Electron 셸. macOS(arm64 + x64) · Windows(x64).
-사용자용 안내(내려받기, 서명, 릴리스 절차)는 `README.md` 에 있습니다 — 여기는 작업 규칙만.
+위디의 Electron 껍데기. 맥(M1 이상 · 인텔)과 윈도우(x64, 스토어판은 arm64까지).
+내려받기 · 새 버전 내기 · 서명은 `README.md`, 마이크로소프트 스토어 등록은 `docs/windows-store.md`. 여기는 작업 규칙만.
 
-## 가장 먼저 알아야 할 것
+## 가장 먼저 알 것
 
-**이 레포는 UI를 만들지 않습니다.** 창 안에 뜨는 건 `https://mohe.today/withy/*` 에 이미
-배포된 SPA입니다 (모바일 WebView와 동일). 화면 소스는 **다른 레포**(`tossa`)의 `web/` 에 있습니다.
+**화면은 여기서 만들지 않는다.** 창 안에 뜨는 건 배포된 웹 `https://andrew-studio.cloud/withy/*`이고, 소스는 다른 레포 `tossa`의 `web/`이다.
 
-| 무엇을 고치나 | 어디서 | 배포 |
+| 무엇을 고치나 | 어디서 | 어떻게 나가나 |
 |---|---|---|
-| 화면, 기능, i18n, 디자인 | `tossa/web` | tossa 쪽 배포 파이프라인 (`/deploy-web`) |
-| 창, 메뉴, 단축키, 알림, 딥링크, 패키징 | 여기 | `v*` 태그 → GitHub Release |
+| 화면, 기능, 글, 디자인 | `tossa/web` | tossa 배포 — 앱에도 바로 반영된다 |
+| 창, 메뉴, 단축키, 알림, 아이콘, 설치 파일 | 여기 | `v*` 태그 → GitHub 릴리스 |
 
-즉 **UI 버그를 여기서 고치려 하지 마세요.** 반대로 이 레포를 고쳤다고 웹을 배포할 필요도 없습니다.
+웹을 앱에 넣는 방식으로 바꾸고 싶어지면 `src/config.js` 맨 위를 먼저 읽는다. `file://`은 출처가 `null`이라 서버의 CORS 설정으로는 허용할 수 없다.
 
-번들 방식으로 바꾸고 싶어지면 `src/config.js` 상단 주석을 먼저 읽으세요 — `file://` origin은
-`null` 이라 서버의 `allowCredentials(true)` CORS 설정으로는 절대 허용할 수 없습니다. 로컬 번들로
-가려면 main 프로세스 API 프록시가 함께 와야 합니다.
+## 웹과의 약속 (레포가 달라서 컴파일러가 못 잡는다)
 
-## 계약: preload ↔ web (레포 경계를 가로지름)
+`src/preload.js`의 `window.withyDesktop`이 웹과 만나는 유일한 곳이고, 짝은 `tossa/web/src/lib/desktop.ts`다. 웹은 이름이 없으면 조용히 아무 일도 안 하게 되어 있어서, 어긋나도 오류가 안 난다. 한쪽을 바꾸면 반대쪽도 같이 바꾼다. **예전 설치본과 예전 웹이 같이 돌아다니므로 있던 이름은 지우지 않는다.**
 
-`src/preload.js` 가 노출하는 `window.withyDesktop` 이 유일한 접점이고,
-`tossa/web/src/lib/desktop.ts` 가 그걸 타입과 함께 감쌉니다. **두 레포에 나뉘어 있어서 컴파일러가
-불일치를 못 잡습니다** — 웹은 브리지가 없으면 전부 no-op 하도록 설계돼 있어 에러 없이 조용히
-죽습니다. 한쪽을 바꾸면 반드시 반대쪽도 같이 바꾸고, 두 배포를 같이 내보내세요.
+`shell`이 2 이상이면 아래가 있다.
 
-메시지 방향:
+| 이름 | 하는 일 |
+|---|---|
+| `platform` | `'darwin' \| 'win32' \| 'linux'` |
+| `titlebar(owned)` | 웹이 창 위쪽을 직접 그리면 `true`. 그 전에는 preload가 38px 끌기 띠를 그린다. 페이지를 새로 열면 다시 `false` |
+| `setTheme('light' \| 'dark' \| 'system')` | 밝기. 저장해서 다음에 켤 때도 쓴다 |
+| `getPrefs()` · `setPrefs(patch)` | `{ openAtLogin, tray, quickKey, quickKeyOk }` |
+| `openQuick()` · `closeQuick()` · `resizeQuick(h)` · `onQuickShown(cb)` | 빠른 입력 창(`/withy/quick`, 600×220, 높이 120~480) |
+| `dataChanged()` · `onDataChanged(cb)` | 한 창에서 저장한 걸 다른 창에 알린다 |
 
-| 방향 | 채널 | 쓰임 |
-|---|---|---|
-| renderer → main | `withy:ready` | 라우터 살아났다 → 큐에 있던 딥링크 재생 |
-| main → renderer | `withy:navigate` | 메뉴/딥링크/알림 클릭 → 경로 이동 |
-| main → renderer | `withy:command` | `quick-add`, `command-palette`, `toggle-sidebar`, `update-ready` |
-| renderer → main | `withy:notify` / `withy:badge` / `withy:open-external` / `withy:open-chat-window` | 시스템 연동 |
+웹이 셸 2 이름을 한 번이라도 불러야 껍데기는 "빠른 입력 화면이 있는 웹"으로 본다(`main.js: noteShell2`). 그 전에는 단축키를 눌러도 큰 창에서 `quick-add`를 연다 — 예전 웹은 `/quick`을 몰라서 작은 창에 소개 화면이 뜬다.
 
-새 커맨드를 추가하면 **세 곳**을 같이 고칩니다: `menu.js`(발신) → `tossa/web/src/lib/desktop.ts` 의
-`DesktopCommand` 타입 → `tossa/web/src/components/DesktopBridge.tsx` 의 switch(수신).
+메시지:
 
-**하위 호환에 주의**: 사용자가 옛 설치본을 계속 쓰므로, 웹 쪽에서 새 커맨드를 기대하는 코드는
-브리지가 그 커맨드를 안 보내도 멀쩡해야 합니다.
+| 방향 | 채널 |
+|---|---|
+| 웹 → 껍데기 | `ready` `notify` `badge` `open-external` `open-chat-window` `begin-external-auth` `cancel-external-auth` `info` `titlebar` `set-theme` `get-prefs` `set-prefs` `open-quick` `close-quick` `resize-quick` `quick-ready` `data-changed` (앞에 `withy:`) |
+| 껍데기 → 웹 | `navigate` `command` `auth-result` `quick-shown` `data-changed` (앞에 `withy:`) |
+
+명령(`withy:command`)은 `quick-add` `quick-add-schedule` `quick-add-todo` `command-palette` `toggle-sidebar` `update-ready`. 새로 만들면 세 곳을 같이 고친다: `menu.js` → `desktop.ts`의 `DesktopCommand` → `DesktopBridge.tsx`의 switch.
+
+웹에 알려 줄 것: 창 단추 자리는 CSS `env(titlebar-area-x)` · `env(titlebar-area-width)`로 읽는다. 맥은 왼쪽 100px, 윈도우는 오른쪽 138px쯤이고, 전체 화면에서는 비워 줄 필요가 없어진다.
 
 ## 규칙
 
-- **동작하지 않는 메뉴 항목을 두지 않습니다.** `menu.js` 는 단축키 레지스트리이기도 해서, 항목이
-  있으면 사용자는 동작한다고 읽습니다. 기간 이동(⌘[ / ⌘] / ⌘T)이 빠져 있는 건 캘린더·가계부가
-  현재 달을 URL이 아닌 state로 들고 있어서입니다 — `tossa/web` 을 먼저 고쳐야 넣을 수 있습니다.
-- **`webPreferences` 완화 금지.** `contextIsolation: true`, `nodeIntegration: false`,
-  `sandbox: true` 가 기본값이고, 원격 페이지를 띄우는 셸이라 특히 그렇습니다.
-- **네비게이션 화이트리스트**(`config.js: ALLOWED_HOSTS`)를 넓히지 마세요. 목록 밖 URL은
-  시스템 브라우저로 나갑니다 — 주소창 없는 창에 외부 사이트를 가두면 피싱 표면이 됩니다.
-- **구글 로그인은 시스템 브라우저 + 루프백으로 갑니다**(`main.js: beginExternalAuth`). Electron은
-  패스키 챌린지를 수행할 수 없어서 — WebAuthn 플랫폼 인증기는 브라우저 전용 entitlement가
-  필요합니다 — 앱 내 팝업은 "complete sign-in using your passkey"에서 멈춥니다. 그래서 RFC 8252
-  방식으로 진짜 브라우저에 넘기고 `127.0.0.1` 임시 포트로 ID 토큰을 돌려받습니다. 커스텀 스킴이
-  아니라 루프백인 이유: 포트는 이 프로세스가 점유하므로 다른 앱이 가로챌 수 없습니다.
-  **state 논스 검증을 빼지 마세요** — 리스너가 열려 있는 동안 아무 페이지나 토큰을 던지는 걸
-  막는 유일한 장치입니다. 웹 쪽 짝은 `Login.tsx`의 `?desktopAuth=<port>&state=` 분기입니다.
-- **애플 로그인 팝업은 앱 안에서 열립니다**(`config.js: OAUTH_POPUP_HOSTS`). Google
-  Identity Services와 Apple의 appleid.js는 `window.open` 으로 동의 화면을 띄우고 결과를
-  `window.opener` 로 되돌려받습니다. 1.0.1은 이걸 시스템 브라우저로 내보내서 **로그인은
-  성공하는데 앱이 결과를 못 받는** 상태였습니다. 이 목록도 좁게 유지하세요 — 팝업은 주소창이
-  없어서 넓히면 그대로 피싱 표면이 됩니다.
-- **macOS는 Developer ID 서명 + Apple 공증이 둘 다 있어야 배포됩니다.** 1.0.0은 ad-hoc 서명만
-  돼 있었고, 그건 Apple Silicon의 실행 요건만 만족시킬 뿐 Gatekeeper 격리는 그대로라 받는 사람
-  Mac에서 "손상되었으므로 열 수 없습니다"로 아예 안 열렸습니다. CI는 서명 시크릿이 없으면
-  **빌드를 실패시킵니다** — 설치 안 되는 설치본을 조용히 릴리스하는 것보다 낫습니다.
-  `mac.identity` 에 `Developer ID Application:` 접두사를 붙이면 electron-builder가 거부합니다.
-  `disable-library-validation` 엔타이틀먼트도 그대로 두세요 (hardened runtime 조합에 필요).
-- **아이콘은 `scripts/make-icons.py` 로만 만듭니다.** 손으로 만든 PNG를 넣지 마세요. macOS는
-  824/1024 안전영역이 필요하고(안 지키면 Dock에서 혼자 커 보임) Windows는 마스크가 없어 풀블리드
-  라서, 두 파일이 서로 다릅니다. 마크는 iOS 아이콘과 같은 비율(플레이트 폭의 68.9%)로 놓입니다.
-- 새 창을 열 땐 `windowState.restore/track` 을 붙입니다. 디스플레이 변경 시 화면 밖으로 사라지는
-  경우를 이미 방어해 뒀습니다.
-- 릴리스 URL은 `config.js: RELEASES_URL` 한 곳에만 둡니다. `electron-builder.yml` 의
-  `publish.owner/repo` 와 같은 곳을 가리켜야 합니다.
+- **눌러도 아무 일이 없는 메뉴 항목을 두지 않는다.** 메뉴가 단축키 목록이기도 하다. 달 옮기기(⌘[ · ⌘])가 없는 건 웹이 보고 있는 달을 주소가 아니라 상태로 들고 있어서다.
+- **`webPreferences`를 풀지 않는다.** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`.
+- **창 안에서 여는 주소(`config.js: ALLOWED_HOSTS`)를 넓히지 않는다.** 나머지는 기본 브라우저로 간다. 주소창 없는 창에 바깥 사이트를 띄우면 피싱에 쓰이기 쉽다.
+- **권한은 알림과 클립보드만 준다**(`main.js: lockPermissions`). 마이크 · 카메라 · 위치는 거절한다.
+- **웹이 보낸 메시지는 우리 주소에서 온 것만 듣는다**(`main.js: fromApp`). 새 채널도 `on` · `onShell2`로 받는다.
+- **구글 로그인은 기본 브라우저 + 127.0.0.1**(`auth.js`). 구글이 패스키를 묻는데 Electron은 답할 수 없어서 앱 안 팝업은 멈춘다. `state` 확인을 빼지 말 것 — 듣고 있는 동안 아무 페이지나 토큰을 던지는 걸 막는 유일한 장치다.
+- **애플 로그인은 앱 안 팝업**(`config.js: OAUTH_POPUP_HOSTS`). 결과를 `window.opener`로 돌려줘서 기본 브라우저로 내보내면 앱이 못 받는다. 이 목록도 넓히지 않는다.
+- **끌기 띠의 CSS(`preload.js`)는 예전 웹의 style 속성 글자를 보고 자리를 내린다.** 새 웹은 `titlebar(true)`를 부르니 영향이 없다.
+- **맥에서는 창 바탕색을 정하지 않는다.** 정하면 사이드바가 비치지 않는다(윈도우 11도 같다, `frame.js`).
+- **창을 닫아도 숨기기만 한다**(아이콘이 켜져 있을 때). 웹이 살아 있어야 알림이 온다. 그래서 "창이 다 닫혔나"를 셀 때 `BrowserWindow.getAllWindows()`를 쓰지 않는다 — 숨겨 둔 빠른 입력 창이 늘 하나 있다.
+- **맥의 `show` 이벤트를 믿지 않는다.** 창이 가려져 있으면 오지 않는다. `blur`는 숨기자마자 다시 띄우면 늦게 온다(`quick.js`).
+- **아이콘은 `scripts/make-icons.py`로만 만든다.** 로고를 다시 그리지 않고 `build/src/`의 원본을 줄이기만 한다. 맥 · 윈도우 앱 아이콘이 서로 다른 건 일부러다(맥은 둘레 여백, 윈도우는 꽉 채움).
+- **글은 `strings.js`에 한국어와 영어를 같이 넣는다.** 한국어 앱 이름은 '위디', 영어는 'Withy'. 고객이 보는 글에 다른 회사 이름을 쓰지 않는다. 맥에서 Finder · 메뉴 막대에 보이는 이름은 `build/mac/*.lproj`, 스토어판은 `build/appx/Resources.lang-*.resw`에 있다.
+- **맥은 Developer ID 서명 + 애플 공증이 둘 다 있어야 내보낸다.** 없으면 빌드가 멈추게 두었다. `mac.identity`에 `Developer ID Application:`을 붙이면 electron-builder가 거절한다. `disable-library-validation`도 그대로 둔다.
+- **`appId`(today.mohe.withy.desktop)는 바꾸지 않는다.** 바꾸면 설치된 앱이 업데이트를 못 받고 윈도우 알림이 끊긴다. 주소가 아니라 이름표다.
+- 릴리스 주소는 `config.js: RELEASES_URL`과 `electron-builder.yml`의 `publish`가 같은 곳이어야 한다.
+- 새 창을 만들면 `windowState.restore/track`을 붙인다.
 
-## 검증
-
-GUI 앱이라 테스트가 없습니다. 대신 최소한 이것만은 하고 넘어갑니다.
+## 확인하기
 
 ```bash
-for f in src/*.js; do node --check "$f"; done   # 문법
-npm start                                        # 실제로 뜨는지, 로그인 화면이 나오는지
-npx electron-builder --mac --arm64 --dir --publish never
-codesign --verify --deep --strict release/mac-arm64/Withy.app   # "valid on disk" 여야 함
-spctl -a -vvv -t install release/mac-arm64/Withy.app            # "accepted / Notarized Developer ID"
-xcrun stapler validate release/mac-arm64/Withy.app              # 공증 티켓이 붙었는지
-./release/mac-arm64/Withy.app/Contents/MacOS/Withy               # 패키징본이 실제로 뜨는지
+npm run test:shell                     # 개발 실행으로 켜서 확인, 그림은 smoke/
+npm run pack:unsigned && node test/run.js release/mac-arm64/Withy.app/Contents/MacOS/Withy
 ```
 
-`codesign --verify` 만으로는 부족합니다 — ad-hoc 서명도 그건 통과합니다. **배포 가능 여부를
-가르는 건 `spctl` 이 `Notarized Developer ID` 를 뱉는지**입니다.
+푸시하면 `check` 워크플로가 맥, 윈도우(설치본), 윈도우 11, 스토어판을 켜서 그림을 남긴다. **초록불만 보지 말고 그림을 내려받아 본다** — 창 단추 자리와 비치는 바탕은 그림으로만 알 수 있다.
 
-`codesign --verify` 가 실패하면 배포해도 사용자 기기에서 안 열립니다. **빌드가 통과했다는 것과
-앱이 열린다는 것은 별개입니다** — 이 셸에서 실제로 한 번 났던 문제입니다.
+```bash
+gh run download <실행 번호> -D /tmp/smoke
+```
 
-브리지까지 확인하려면 창의 webContents에서 `typeof window.withyDesktop` 이 `'object'` 인지,
-`window.dispatchEvent(new CustomEvent('withy:open-palette'))` 후 `[role="dialog"]` 이 뜨는지
-보면 됩니다 (후자는 web 쪽이 배포돼 있어야 함).
+맥 화면이 잠겨 있으면 `screen-*.png`가 까맣게 나온다. `web-*.png`는 괜찮다.
+
+공개 전에는 `gh workflow run release.yml --ref <브랜치>`로 서명 · 공증까지 되는지 먼저 본다. 공증 여부는 `spctl`이 `Notarized Developer ID`라고 하는지로 안다. `codesign --verify`는 임시 서명도 통과시킨다.

@@ -85,11 +85,12 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Build appx
-        run: >
-          npx electron-builder --win appx --x64 --arm64 --publish never
-          -c.appx.identityName=AndrewStudio.WithyCheck
-          "-c.appx.publisher=CN=WithyCheck"
-          "-c.appx.publisherDisplayName=Andrew Studio"
+        shell: bash
+        run: |
+          npx electron-builder --win appx --x64 --arm64 --publish never \
+            -c.appx.identityName=AndrewStudio.WithyCheck \
+            -c.appx.publisher=CN=WithyCheck \
+            "-c.appx.publisherDisplayName=Andrew Studio"
       - name: Register and open
         shell: powershell
         run: |
