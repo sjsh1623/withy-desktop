@@ -21,7 +21,6 @@ const KO = {
   newSchedule: '새 일정…',
   newTodo: '새 할 일…',
   quickEntry: '빠른 입력',
-  importReceipt: '영수증 가져오기…',
   export: '내보내기…',
   closeWindow: '창 닫기',
 
@@ -107,7 +106,6 @@ const EN = {
   newSchedule: 'New Event…',
   newTodo: 'New To-do…',
   quickEntry: 'Quick Entry',
-  importReceipt: 'Import Receipt…',
   export: 'Export…',
   closeWindow: 'Close Window',
 

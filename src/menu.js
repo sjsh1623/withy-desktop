@@ -52,7 +52,6 @@ function buildMenu({ sendNavigate, sendCommand, openChatWindow, openQuick, check
       cmd(t('newTodo'), 'quick-add-todo', 'CommandOrControl+Shift+T'),
       { label: t('quickEntry'), click: () => openQuick() },
       line,
-      nav(t('importReceipt'), '/add/import'),
       nav(t('export'), '/more/export'),
       line,
       { role: 'close', label: t('closeWindow') },

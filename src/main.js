@@ -20,6 +20,7 @@ const { buildMenu } = require('./menu');
 const { syncTray } = require('./tray');
 const { createQuick } = require('./quick');
 const prefs = require('./prefs');
+const { saveToDownloads } = require('./downloads');
 const { beginExternalAuth, endExternalAuth, onAuthResult } = require('./auth');
 const { initAutoUpdate, checkForUpdates, installUpdate } = require('./updates');
 
@@ -468,6 +469,7 @@ if (!app.requestSingleInstanceLock()) {
     origin = overrideUrl ? new URL(overrideUrl).origin : SERVERS[settings.get('server')] || SERVERS.prod;
     app.setAboutPanelOptions({ applicationName: t('app'), copyright: '© 2026 Andrew Studio' });
     lockPermissions();
+    saveToDownloads();
     if (!process.env.WITHY_SMOKE) registerProtocol();
 
     createMainWindow();
