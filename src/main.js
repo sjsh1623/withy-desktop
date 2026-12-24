@@ -66,13 +66,16 @@ function openWindow(key, size, title, url) {
       spellcheck: true,
     },
   });
-  if (__maximized) win.maximize();
   windowState.track(key, win);
   wireWindow(win);
 
   // 첫 그림이 준비되면 보인다(흰 번쩍임 방지). 서버가 늦으면 3초 뒤에는 그냥 보인다 —
   // 켰는데 아무것도 안 나오는 것보다 낫다.
-  const reveal = () => { if (alive(win) && !win.isVisible()) win.show(); };
+  const reveal = () => {
+    if (!alive(win) || win.isVisible()) return;
+    if (__maximized) win.maximize(); // 숨은 창도 바로 보이게 하는 함수라 먼저 부르면 빈 창이 번쩍인다
+    win.show();
+  };
   const late = setTimeout(reveal, 3000);
   win.once('ready-to-show', () => { clearTimeout(late); reveal(); });
   win.once('closed', () => clearTimeout(late));

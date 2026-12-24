@@ -191,6 +191,14 @@ async function run_(ctx) {
       await shoot('fullscreen', win);
       win.setFullScreen(false);
       await wait(2000);
+
+      // 시작 프로그램은 러너에서만 건드린다. 맥은 서명한 앱이 아니면 거절할 수 있어 적어만 둔다.
+      if (process.env.CI) {
+        const start = await js(win, 'withyDesktop.setPrefs({ openAtLogin: true })');
+        const stop = await js(win, 'withyDesktop.setPrefs({ openAtLogin: false })');
+        out.openAtLogin = [start.openAtLogin, stop.openAtLogin];
+        if (process.platform === 'win32') check('컴퓨터 켤 때 함께 열기', start.openAtLogin && !stop.openAtLogin, out.openAtLogin);
+      }
     }
   } catch (err) {
     out.checks['끝까지'] = { failed: String(err?.stack || err) };

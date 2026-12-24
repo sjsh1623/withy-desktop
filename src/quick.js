@@ -1,6 +1,7 @@
 'use strict';
 
 const { BrowserWindow, screen } = require('electron');
+const { t } = require('./strings');
 
 /**
  * 빠른 입력 창. 다른 앱을 쓰다가 단축키로 부르고, 적으면 바로 사라진다.
@@ -44,6 +45,7 @@ function createQuick({ url, preload, wire, fallback }) {
       width: WIDTH,
       height: HEIGHT,
       show: false,
+      title: t('quickEntry'),
       frame: false,
       transparent: true,
       resizable: false,
