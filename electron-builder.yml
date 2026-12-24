@@ -57,8 +57,10 @@ mac:
     - from: build/mac
       to: .
 
+# 사람이 받는 파일 이름에는 버전을 넣지 않는다. 웹의 내려받기 화면(tossa web/src/desk/DeskGet.tsx)이
+# releases/latest/download/<이름> 으로 연결해서, 이름이 바뀌면 그 버튼이 끊긴다.
 dmg:
-  artifactName: Withy-${version}-mac-${arch}.${ext}
+  artifactName: Withy-mac-${arch}.${ext}
   contents:
     - x: 140
       y: 190
@@ -78,7 +80,7 @@ win:
       arch: [x64]
 
 nsis:
-  artifactName: Withy-Setup-${version}.${ext}
+  artifactName: Withy-Setup.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
@@ -88,7 +90,7 @@ nsis:
   deleteAppDataOnUninstall: false
 
 portable:
-  artifactName: Withy-${version}-portable.${ext}
+  artifactName: Withy-portable.${ext}
 
 # 마이크로소프트 스토어판. `--win appx` 로 따로 만든다(.github/workflows/release.yml).
 # identityName · publisher · publisherDisplayName 은 개발자 등록 뒤에 나오는 값이라 거기서 넣는다.

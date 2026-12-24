@@ -53,12 +53,14 @@ jobs:
           # 러너의 윈도우 11은 처음 설정 화면이 바탕을 가리고 있다. 치워야 창이 찍힌다.
           Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
+          Start-Sleep 10
+          (New-Object -ComObject WScript.Shell).SendKeys('{ESC}')   # 저절로 열린 시작 메뉴
+          (New-Object -ComObject Shell.Application).MinimizeAll()
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "resolution: $_" }
           Get-Process | Where-Object MainWindowTitle | ForEach-Object { Write-Host "window: $($_.ProcessName) $($_.MainWindowTitle)" }
           npx electron-builder --win nsis --x64 --publish never
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $setup = Get-ChildItem release\*-Setup-*.exe | Select-Object -First 1
-          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          Start-Process release\Withy-Setup.exe -ArgumentList '/S' -Wait
           $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Withy.exe | Select-Object -First 1
           Write-Host "installed: $($exe.FullName)"
           Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk | ForEach-Object { Write-Host "shortcut: $($_.Name)" }

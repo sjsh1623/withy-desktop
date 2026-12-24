@@ -8,10 +8,10 @@
 
 | 컴퓨터 | 파일 |
 |---|---|
-| 맥 (M1 이상) | `Withy-<버전>-mac-arm64.dmg` |
-| 맥 (인텔) | `Withy-<버전>-mac-x64.dmg` |
-| 윈도우 10 · 11 | `Withy-Setup-<버전>.exe` |
-| 윈도우 (설치 없이 쓰기) | `Withy-<버전>-portable.exe` |
+| 맥 (M1 이상) | `Withy-mac-arm64.dmg` |
+| 맥 (인텔) | `Withy-mac-x64.dmg` |
+| 윈도우 10 · 11 | `Withy-Setup.exe` |
+| 윈도우 (설치 없이 쓰기) | `Withy-portable.exe` |
 
 - 맥은 macOS 13부터 됩니다. Developer ID로 서명하고 애플 공증을 받아서 그냥 열면 됩니다.
 - 윈도우는 코드 서명 인증서가 없어서 처음 열 때 "Windows의 PC 보호" 창이 뜹니다. **추가 정보**를 누르고 **실행**을 누르면 됩니다. 마이크로소프트 스토어판에는 이 창이 없습니다([등록 순서](docs/windows-store.md)).

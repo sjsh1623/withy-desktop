@@ -59,6 +59,7 @@
 - **글은 `strings.js`에 한국어와 영어를 같이 넣는다.** 한국어 앱 이름은 '위디', 영어는 'Withy'. 고객이 보는 글에 다른 회사 이름을 쓰지 않는다. 맥에서 Finder · 메뉴 막대에 보이는 이름은 `build/mac/*.lproj`, 스토어판은 `build/appx/Resources.lang-*.resw`에 있다.
 - **맥은 Developer ID 서명 + 애플 공증이 둘 다 있어야 내보낸다.** 없으면 빌드가 멈추게 두었다. `mac.identity`에 `Developer ID Application:`을 붙이면 electron-builder가 거절한다. `disable-library-validation`도 그대로 둔다.
 - **`appId`(today.mohe.withy.desktop)는 바꾸지 않는다.** 바꾸면 설치된 앱이 업데이트를 못 받고 윈도우 알림이 끊긴다. 주소가 아니라 이름표다.
+- **설치 파일 이름(`Withy-mac-arm64.dmg` · `Withy-mac-x64.dmg` · `Withy-Setup.exe`)을 바꾸지 않는다.** 웹의 내려받기 화면(`tossa/web/src/desk/DeskGet.tsx`)이 `releases/latest/download/<이름>`으로 바로 연결한다. 버전도 넣지 않는다. 어긋나면 `release.yml`이 올리지 않고 멈춘다.
 - 릴리스 주소는 `config.js: RELEASES_URL`과 `electron-builder.yml`의 `publish`가 같은 곳이어야 한다.
 - 새 창을 만들면 `windowState.restore/track`을 붙인다.
 

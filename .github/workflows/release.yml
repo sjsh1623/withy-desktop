@@ -190,7 +190,15 @@ jobs:
           pattern: installers-*
           merge-multiple: true
 
-      - run: ls -lh dist
+      # 웹의 내려받기 버튼과 자동 업데이트는 이 이름으로 파일을 찾는다. 하나라도 어긋나면 올리지 않는다.
+      - name: Check file names
+        working-directory: dist
+        run: |
+          ls -lh
+          for f in Withy-mac-arm64.dmg Withy-mac-x64.dmg Withy-Setup.exe latest-mac.yml latest.yml \
+                   $(sed -nE 's/^ *(- )?(url|path): *//p' latest-mac.yml latest.yml); do
+            [ -f "$f" ] || { echo "::error::$f 파일이 없어요."; exit 1; }
+          done
 
       - uses: softprops/action-gh-release@v3
         with:
@@ -202,10 +210,10 @@ jobs:
           body: |
             | 컴퓨터 | 파일 |
             |---|---|
-            | 맥 (M1 이상) | `Withy-${{ needs.build.outputs.version }}-mac-arm64.dmg` |
-            | 맥 (인텔) | `Withy-${{ needs.build.outputs.version }}-mac-x64.dmg` |
-            | 윈도우 10 · 11 | `Withy-Setup-${{ needs.build.outputs.version }}.exe` |
-            | 윈도우 (설치 없이 쓰기) | `Withy-${{ needs.build.outputs.version }}-portable.exe` |
+            | 맥 (M1 이상) | `Withy-mac-arm64.dmg` |
+            | 맥 (인텔) | `Withy-mac-x64.dmg` |
+            | 윈도우 10 · 11 | `Withy-Setup.exe` |
+            | 윈도우 (설치 없이 쓰기) | `Withy-portable.exe` |
 
             - 맥: macOS 13부터 쓸 수 있어요. 내려받아 응용 프로그램 폴더에 넣고 여세요.
             - 윈도우: 처음 열 때 "Windows의 PC 보호" 창이 뜨면 **추가 정보**를 누르고 **실행**을 누르세요.

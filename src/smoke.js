@@ -170,6 +170,8 @@ async function run_(ctx) {
         };
         await js(q, `withyDesktop.notify({ title: '민준', body: '저녁에 장 보고 들어갈게', routePath: '/chat' })`);
         await wait(2500);
+        // 윈도우 러너는 방해 금지라 알림이 바로 뜨지 않고 알림 센터에 쌓인다.
+        if (process.platform === 'win32') { await run('explorer', ['ms-actioncenter:']); await wait(2500); }
         await shoot('notify');
       }
       item('CommandOrControl+2').click();
