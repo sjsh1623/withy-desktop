@@ -38,7 +38,11 @@ function visibleOnSomeDisplay(bounds) {
 /** Returns BrowserWindow bounds options, falling back to `fallback` when unusable. */
 function restore(key, fallback) {
   const saved = read(key);
-  if (!saved || typeof saved.width !== 'number' || typeof saved.height !== 'number') return { ...fallback };
+  if (!saved || typeof saved.width !== 'number' || typeof saved.height !== 'number') {
+    // First run on a small laptop: never open larger than the screen.
+    const { width, height } = screen.getPrimaryDisplay().workArea;
+    return { ...fallback, width: Math.min(fallback.width, width), height: Math.min(fallback.height, height) };
+  }
   const bounds = {
     width: Math.max(fallback.minWidth || 0, saved.width),
     height: Math.max(fallback.minHeight || 0, saved.height),

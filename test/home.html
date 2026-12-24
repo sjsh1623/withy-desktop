@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+<!-- 껍데기만 확인하는 시험 화면. 사이드바는 투명하게 두고(맥 · 윈도우 11에서 비쳐야 한다) 위쪽을 직접 그린다. -->
+<head>
+<meta charset="utf-8">
+<title>시험 화면 — 이 긴 제목이 창 제목에 나오면 안 된다</title>
+<style>
+  :root{--main:#fff;--line:#E3E8E5;--t1:#14211B;--t2:#5B6B63;--pick:rgba(20,33,27,.08);--card:#E5F8EF}
+  @media (prefers-color-scheme:dark){:root{--main:#141C19;--line:#2A3530;--t1:#E6EDE9;--t2:#A3B1AA;--pick:rgba(230,237,233,.1);--card:#0F2A20}}
+  *{box-sizing:border-box;margin:0}
+  html,body{height:100%;background:transparent;color:var(--t1);font:14px/1.5 -apple-system,"Segoe UI","Malgun Gothic",sans-serif}
+  .app{display:grid;grid-template-columns:230px 1fr;height:100%}
+  nav{padding:0 12px;display:flex;flex-direction:column;gap:4px}
+  .drag{-webkit-app-region:drag;height:54px;display:flex;align-items:center}
+  nav .drag{padding-left:8px;color:var(--t2)}
+  nav.mac .drag{padding-left:84px}
+  nav div.i{height:38px;border-radius:9px;display:flex;align-items:center;padding:0 12px}
+  nav div.on{background:var(--pick);font-weight:600}
+  main{background:var(--main);border-left:1px solid var(--line);display:flex;flex-direction:column}
+  main .drag{padding:0 20px 0 36px;font-size:18px;font-weight:700;gap:12px}
+  main.win .drag{padding-right:158px}
+  .drag button{-webkit-app-region:no-drag;margin-left:auto;height:34px;padding:0 14px;border:0;border-radius:9px;background:#03B26C;color:#fff;font:600 13px inherit}
+  section{padding:24px 36px}
+  .big{font-size:44px;font-weight:700;letter-spacing:-.03em}
+  .c{margin-top:24px;background:var(--card);border-radius:14px;padding:20px;max-width:560px}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav id="n"><div class="drag" id="brand"></div>
+    <div class="i on">홈</div><div class="i">가계부</div><div class="i">캘린더</div><div class="i">분석</div></nav>
+  <main id="m"><div class="drag">12월 24일 목요일<button>새로 적기</button></div>
+    <section><div>이번 달 지출</div><div class="big">1,526,000원</div><div class="c" id="log">데이터가 바뀌면 여기에 적어요.</div></section></main>
+</div>
+<script>
+  var d = window.withyDesktop;
+  window.changed = 0; window.commands = []; window.paths = [];
+  if (d) {
+    var mac = d.platform === 'darwin';
+    document.getElementById('n').className = mac ? 'mac' : '';
+    document.getElementById('m').className = mac ? '' : 'win';
+    document.getElementById('brand').textContent = mac ? '' : '위디';
+    if (!/[?&]classic/.test(location.search)) d.titlebar(true);
+    d.onDataChanged(function () { window.changed += 1; document.getElementById('log').textContent = '다른 창에서 저장했어요.'; });
+    d.onCommand(function (m) { window.commands.push(m.command); });
+    d.onNavigate(function (p) { window.paths.push(p); });
+    d.ready();
+  }
+</script>
+</body>
+</html>

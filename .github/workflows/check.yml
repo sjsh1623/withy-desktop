@@ -1,0 +1,69 @@
+name: check
+
+# 껍데기를 맥과 윈도우에서 실제로 설치해 켜 보고 화면을 찍는다. 아무것도 공개하지 않는다.
+# 그림은 실행 기록의 Artifacts(smoke-*)에 있다. 무엇을 보는지는 src/smoke.js.
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, label: mac }
+          - { os: windows-latest, label: windows-x64 }
+          - { os: windows-11-arm, label: windows-11 }   # 진짜 윈도우 11 — 마이카와 둥근 모서리
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+
+      - name: Build and open (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          npm run pack:unsigned
+          codesign --verify --deep --strict release/mac-arm64/Withy.app
+          node test/run.js release/mac-arm64/Withy.app/Contents/MacOS/Withy
+
+      - name: Build, install and open (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "resolution: $_" }
+          npx electron-builder --win nsis --x64 --publish never
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = Get-ChildItem release\*-Setup-*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Withy.exe | Select-Object -First 1
+          Write-Host "installed: $($exe.FullName)"
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk | ForEach-Object { Write-Host "shortcut: $($_.Name)" }
+          node test/run.js $exe.FullName
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-${{ matrix.label }}
+          path: smoke
+          retention-days: 14
+          if-no-files-found: warn

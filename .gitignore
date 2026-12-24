@@ -1,6 +1,8 @@
 node_modules/
 release/
+smoke/
 *.log
+.DS_Store
 
 # Generated at build time from env / CI secrets (scripts/write-google-secret.js)
 src/googleSecret.js

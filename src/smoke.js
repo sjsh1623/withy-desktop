@@ -1,0 +1,181 @@
+'use strict';
+
+const { app, BrowserWindow, Menu, Notification, nativeTheme } = require('electron');
+const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { hasTray } = require('./tray');
+
+/**
+ * 자동 점검. `WITHY_SMOKE=폴더` 로 켜면 창과 빠른 입력 창을 찍어 폴더에 남기고 스스로 끝낸다.
+ * `web-*.png` 는 웹이 그린 것만(투명한 곳은 투명), `screen-*.png` 는 컴퓨터 화면 그대로다 —
+ * 창 단추와 비치는 바탕은 뒤엣것으로 본다. 어긋난 게 있으면 result.json 에 적고 1로 끝낸다.
+ */
+const wait = ms => new Promise(resolve => { setTimeout(resolve, ms); });
+
+async function until(what, test, ms = 20000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await test();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`기다렸지만 안 됨: ${what}`);
+    await wait(100);
+  }
+}
+
+function shootScreen(file) {
+  if (process.platform === 'darwin') return run('screencapture', ['-x', file]);
+  if (process.platform === 'win32') {
+    return run('powershell', ['-NoProfile', '-Command', [
+      'Add-Type -AssemblyName System.Windows.Forms,System.Drawing',
+      '$b=[System.Windows.Forms.SystemInformation]::VirtualScreen',
+      '$i=New-Object System.Drawing.Bitmap $b.Width,$b.Height',
+      '[System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Left,$b.Top,0,0,$i.Size)',
+      `$i.Save('${file}')`,
+    ].join(';')]);
+  }
+  return Promise.resolve();
+}
+
+function run(cmd, args) {
+  return new Promise(resolve => {
+    execFile(cmd, args, { timeout: 30000 }, err => {
+      if (err) console.warn('[smoke] screen capture failed:', err.message);
+      resolve();
+    });
+  });
+}
+
+/** @param {{ dir: string, main: () => BrowserWindow, quick: any, openQuick: () => void }} ctx */
+async function run_(ctx) {
+  const { dir, quick } = ctx;
+  fs.mkdirSync(dir, { recursive: true });
+  const out = {
+    platform: process.platform, arch: process.arch, os: process.getSystemVersion(),
+    electron: process.versions.electron, version: app.getVersion(), packaged: app.isPackaged,
+    store: !!process.windowsStore, locale: app.getLocale(), checks: {},
+  };
+  const check = (name, ok, seen) => { out.checks[name] = ok ? 'ok' : { failed: seen === undefined ? true : seen }; };
+  const js = (win, code) => win.webContents.executeJavaScript(code);
+  const shoot = async (name, win) => {
+    await wait(700); // 움직임이 끝나고 창 그림자까지 그려지게
+    if (win) fs.writeFileSync(path.join(dir, `web-${name}.png`), (await win.webContents.capturePage()).toPNG());
+    await shootScreen(path.join(dir, `screen-${name}.png`));
+  };
+
+  try {
+    const win = await until('큰 창', () => ctx.main());
+    await until('큰 창이 보임', () => win.isVisible());
+    await until('웹을 다 엶', () => !win.webContents.isLoading(), 40000);
+    await wait(2500);
+
+    out.url = win.webContents.getURL();
+    out.bounds = win.getBounds();
+    out.menu = Menu.getApplicationMenu().items.map(i => ({
+      [i.label]: i.submenu.items.filter(s => s.type !== 'separator' && s.visible).map(s => [s.label, s.accelerator].filter(Boolean).join('  ')),
+    }));
+    out.page = await js(win, `(() => {
+      const s = document.getElementById('withy-strip');
+      const o = navigator.windowControlsOverlay;
+      const r = o && o.visible ? o.getTitlebarAreaRect() : null;
+      const f = document.elementFromPoint(300, 60);
+      return {
+        shell: window.withyDesktop && withyDesktop.shell, platform: window.withyDesktop && withyDesktop.platform,
+        node: typeof require + typeof process, title: document.title,
+        strip: s ? getComputedStyle(s).display + ' ' + s.getBoundingClientRect().height : 'none',
+        bodyTop: getComputedStyle(document.body).paddingTop,
+        titlebar: r && { x: r.x, width: r.width, height: r.height, window: innerWidth },
+        dark: matchMedia('(prefers-color-scheme: dark)').matches,
+        standalone: ['fullscreen','standalone','window-controls-overlay','browser'].filter(m => matchMedia('(display-mode: ' + m + ')').matches),
+        under: f && f.tagName, lang: navigator.language,
+      };
+    })()`);
+    check('창 제목은 앱 이름', ['위디', 'Withy'].includes(win.getTitle()), win.getTitle());
+    check('아이콘', hasTray());
+    await shoot('main', win);
+
+    const isApp = out.url.startsWith('http');
+    if (isApp) {
+      check('셸 2', out.page.shell === 2, out.page.shell);
+      check('웹에서 노드를 못 쓴다', out.page.node === 'undefinedundefined', out.page.node);
+      const media = await js(win, `navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'granted', e => e.name) : 'none'`);
+      check('마이크 거절', media !== 'granted', media);
+      const note = await js(win, 'Notification.requestPermission()');
+      check('알림 허용', note === 'granted', note);
+    }
+
+    // 시험 화면(test/)에서만: 약속 문서의 나머지를 하나씩 부른다.
+    if (isApp && /\?full/.test(out.url)) {
+      out.prefs = await js(win, 'withyDesktop.getPrefs()');
+      check('단축키 등록', out.prefs.quickKeyOk && out.prefs.quickKey === 'Control+Alt+W', out.prefs);
+      const bad = await js(win, `withyDesktop.setPrefs({ quickKey: 'W' })`);
+      check('글자 하나는 거절하고 예전 키를 둔다', !bad.quickKeyOk && bad.quickKey === 'Control+Alt+W', bad);
+      const moved = await js(win, `withyDesktop.setPrefs({ quickKey: 'Control+Alt+Shift+J' })`);
+      check('단축키 바꾸기', moved.quickKeyOk && moved.quickKey === 'Control+Alt+Shift+J', moved);
+      const noTray = await js(win, 'withyDesktop.setPrefs({ tray: false })');
+      check('아이콘 끄기', !noTray.tray && !hasTray(), noTray);
+      const back = await js(win, `withyDesktop.setPrefs({ tray: true, quickKey: 'Control+Alt+W' })`);
+      check('되돌리기', back.tray && back.quickKeyOk && hasTray(), back);
+
+      await js(win, `withyDesktop.setTheme('dark')`);
+      await until('어두운 화면', () => js(win, `matchMedia('(prefers-color-scheme: dark)').matches`));
+      check('밝기 저장', JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'))).theme === 'dark');
+      await shoot('dark', win);
+      await js(win, `withyDesktop.setTheme('light')`);
+
+      await js(win, 'withyDesktop.openQuick()');
+      const q = await until('빠른 입력 창', () => quick.window()?.isVisible() && quick.window());
+      await until('보였다고 알림', () => js(q, 'window.shown === 1'));
+      out.quick = { bounds: q.getBounds(), onTop: q.isAlwaysOnTop(), focused: q.isFocused(), strip: await js(q, `!!document.getElementById('withy-strip')`) };
+      check('빠른 입력 크기', q.getBounds().width === 600 && q.getBounds().height === 220, q.getBounds());
+      await shoot('quick', q);
+      await js(q, 'withyDesktop.resizeQuick(900)');
+      await until('높이는 480까지', () => q.getBounds().height === 480);
+      await js(q, 'withyDesktop.resizeQuick(320)');
+      await until('높이 320', () => q.getBounds().height === 320);
+      await shoot('quick-tall', q);
+      await js(q, 'withyDesktop.dataChanged()');
+      await until('큰 창이 바뀐 걸 앎', () => js(win, 'window.changed === 1'));
+      check('보낸 창에는 돌려보내지 않는다', await js(q, 'window.changed === 0'));
+      await js(q, 'withyDesktop.closeQuick()');
+      await until('숨음', () => !q.isVisible());
+      ctx.openQuick();
+      await until('다시 보임', () => q.isVisible());
+      await until('다시 보였다고 알림', () => js(q, 'window.shown === 2'));
+      win.focus();
+      await until('다른 창을 누르면 숨음', () => !q.isVisible());
+
+      // 메뉴 → 웹. 창을 닫아도 앱은 남고, 메뉴를 누르면 다시 나온다.
+      const item = accel => Menu.getApplicationMenu().items.flatMap(i => i.submenu.items).find(i => i.accelerator === accel);
+      item('CommandOrControl+N').click();
+      await until('새 지출 명령', () => js(win, `commands.includes('quick-add')`));
+      win.close();
+      await until('닫으면 숨음', () => !win.isDestroyed() && !win.isVisible());
+      if (Notification.isSupported()) {
+        await js(q, `withyDesktop.notify({ title: '민준', body: '저녁에 장 보고 들어갈게', routePath: '/chat' })`);
+        await wait(1500);
+        await shoot('notify');
+      }
+      item('CommandOrControl+2').click();
+      await until('메뉴를 누르면 다시 보임', () => win.isVisible());
+      await until('가계부로', () => js(win, `paths.includes('/ledger')`));
+
+      win.setFullScreen(true);
+      await wait(2500);
+      out.fullscreen = await js(win, `['fullscreen','standalone','browser'].filter(m => matchMedia('(display-mode: ' + m + ')').matches)`);
+      await shoot('fullscreen', win);
+      win.setFullScreen(false);
+      await wait(2000);
+    }
+  } catch (err) {
+    out.checks['끝까지'] = { failed: String(err?.stack || err) };
+  }
+
+  nativeTheme.themeSource = 'system';
+  const failed = Object.entries(out.checks).filter(([, v]) => v !== 'ok');
+  fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(out, null, 2));
+  console.log(`[smoke] ${failed.length ? 'FAILED' : 'OK'} ${out.url} ${JSON.stringify(Object.fromEntries(failed))}`);
+  app.exit(failed.length ? 1 : 0);
+}
+
+module.exports = { run: ctx => void run_(ctx) };

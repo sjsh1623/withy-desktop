@@ -20,9 +20,18 @@ anti-aliased rim (the same trap documented in tossa's mobile/CLAUDE.md for the
 splash asset). Since the destination plate is the identical near-white, an
 opaque paste is seamless and keeps the gradient byte-exact.
 
-Outputs (both consumed by electron-builder.yml):
-  build/icon.png      1024²  macOS — transparent margin + rounded plate
-  build/icon-win.png  1024²  Windows — full-bleed plate
+The small icons use `build/src/icon-mark.png` instead — the flat brand mark on
+transparency, copied from tossa `web/src/store/icon-mark.png`. It is only ever
+scaled down here, never redrawn.
+
+Outputs:
+  build/icon.png                1024²  macOS — transparent margin + rounded plate
+  build/icon-win.png            1024²  Windows — full-bleed plate
+  build/appx/*.png              Microsoft Store tiles (names fixed by Windows)
+  src/assets/trayTemplate*.png  macOS menu bar — black + alpha, the system tints it
+  src/assets/tray.ico           Windows taskbar corner
+  src/assets/badge.png          Windows taskbar unread dot
+  src/assets/mark.png           offline.html
 """
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -30,6 +39,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MARK_PLATE = ROOT / 'build' / 'src' / 'mark-plate.png'
+FLAT_MARK = ROOT / 'build' / 'src' / 'icon-mark.png'
+ASSETS = ROOT / 'src' / 'assets'
+APPX = ROOT / 'build' / 'appx'
 
 SIZE = 1024
 PLATE = (254, 253, 253, 255)      # sampled from the iOS icon plate (uniform)
@@ -88,7 +100,67 @@ def build_win() -> Image.Image:
     return plate
 
 
+def flat_mark(size: tuple[int, int], width: float) -> Image.Image:
+    """The flat mark, `width` px wide, centred on a transparent canvas."""
+    src = Image.open(FLAT_MARK).convert('RGBA')
+    w = round(width)
+    mark = src.resize((w, round(src.height * w / src.width)), Image.LANCZOS)
+    canvas = Image.new('RGBA', size, (0, 0, 0, 0))
+    canvas.alpha_composite(mark, ((size[0] - mark.width) // 2, (size[1] - mark.height) // 2))
+    return canvas
+
+
+def template(img: Image.Image) -> Image.Image:
+    """macOS template image: pure black, shape in the alpha channel only."""
+    black = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    black.putalpha(img.getchannel('A'))
+    return black
+
+
+def dot(size: int) -> Image.Image:
+    big = Image.new('RGBA', (size * 8, size * 8), (0, 0, 0, 0))
+    ImageDraw.Draw(big).ellipse([size, size, size * 7, size * 7], fill=(240, 68, 82, 255))
+    return big.resize((size, size), Image.LANCZOS)
+
+
+def tile(width: int, height: int, mark: float) -> Image.Image:
+    """Store tile: opaque plate, Windows rounds the corners itself."""
+    canvas = Image.new('RGBA', (width, height), PLATE)
+    canvas.alpha_composite(flat_mark((width, height), min(width, height) * mark))
+    return canvas
+
+
+def build_small() -> None:
+    ASSETS.mkdir(parents=True, exist_ok=True)
+    for scale, suffix in ((1, ''), (2, '@2x')):
+        template(flat_mark((18 * scale, 18 * scale), 16 * scale)).save(ASSETS / f'trayTemplate{suffix}.png')
+    sizes = [16, 20, 24, 32, 40, 48, 64]
+    frames = [flat_mark((n, n), n) for n in sizes]
+    frames[-1].save(ASSETS / 'tray.ico', sizes=[(n, n) for n in sizes], append_images=frames[:-1])
+    dot(32).save(ASSETS / 'badge.png')
+    flat_mark((144, 96), 144).save(ASSETS / 'mark.png')
+
+
+def build_appx(win_icon: Image.Image) -> None:
+    APPX.mkdir(parents=True, exist_ok=True)
+    for scale in (100, 200):
+        suffix = '' if scale == 100 else f'.scale-{scale}'
+        px = lambda n: n * scale // 100
+        win_icon.resize((px(50), px(50)), Image.LANCZOS).save(APPX / f'StoreLogo{suffix}.png')
+        win_icon.resize((px(44), px(44)), Image.LANCZOS).save(APPX / f'Square44x44Logo{suffix}.png')
+        tile(px(150), px(150), 0.5).save(APPX / f'Square150x150Logo{suffix}.png')
+        tile(px(310), px(150), 0.5).save(APPX / f'Wide310x150Logo{suffix}.png')
+    # Taskbar and Start list. "unplated" stops Windows drawing its own square behind the icon.
+    for n in (16, 24, 32, 48, 256):
+        small = win_icon.resize((n, n), Image.LANCZOS)
+        small.save(APPX / f'Square44x44Logo.targetsize-{n}.png')
+        small.save(APPX / f'Square44x44Logo.targetsize-{n}_altform-unplated.png')
+
+
 if __name__ == '__main__':
     build_mac().save(ROOT / 'build' / 'icon.png')
-    build_win().save(ROOT / 'build' / 'icon-win.png')
-    print('wrote build/icon.png (macOS) and build/icon-win.png (Windows)')
+    win = build_win()
+    win.save(ROOT / 'build' / 'icon-win.png')
+    build_small()
+    build_appx(win)
+    print('wrote build/icon.png, build/icon-win.png, build/appx/*, src/assets/*')

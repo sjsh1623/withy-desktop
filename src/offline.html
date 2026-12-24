@@ -2,106 +2,125 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>Withy</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>위디</title>
 <style>
   :root{
-    --bg:#F4F6F8; --s1:#FFFFFF; --s2:#F2F4F6; --line:#E5E8EB;
-    --t1:#191F28; --t2:#4E5968; --t3:#8B95A1;
-    --lime:#05A66B; --lime-deep:#048256;
+    --bg:#FFFFFF; --line:#E3E8E5; --t1:#14211B; --t2:#5B6B63; --t3:#8A9891;
+    --green:#03B26C; --green-deep:#028A54;
   }
   @media (prefers-color-scheme:dark){
-    :root{
-      --bg:#0F1216; --s1:#181C21; --s2:#22272E; --line:#2A3038;
-      --t1:#EEF1F4; --t2:#A7B0BC; --t3:#79838F;
-      --lime:#12BE7E; --lime-deep:#0E9E68;
-    }
+    :root{ --bg:#141C19; --line:#2A3530; --t1:#E6EDE9; --t2:#A3B1AA; --t3:#74827B; }
   }
   *{box-sizing:border-box}
   html,body{height:100%}
   body{
-    margin:0; background:var(--bg); color:var(--t1);
-    font-family:-apple-system,BlinkMacSystemFont,"Pretendard","Apple SD Gothic Neo","Segoe UI","Noto Sans KR",system-ui,sans-serif;
-    display:grid; place-items:center; padding:32px; -webkit-font-smoothing:antialiased;
+    margin:0; background:var(--bg); color:var(--t1); padding:32px;
+    font-family:"Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI","Malgun Gothic",system-ui,sans-serif;
+    display:grid; place-items:center; -webkit-font-smoothing:antialiased; word-break:keep-all;
   }
-  .card{
-    width:100%; max-width:420px; background:var(--s1); border-radius:18px; padding:26px 24px;
-    box-shadow:0 1px 2px rgba(25,31,40,.04), 0 8px 24px rgba(25,31,40,.08); text-align:center;
-  }
-  .mark{
-    width:52px; height:52px; margin:0 auto 16px; border-radius:16px;
-    background:linear-gradient(140deg,var(--lime),var(--lime-deep));
-    display:grid; place-items:center;
-  }
-  .mark svg{width:24px;height:24px;fill:#fff}
-  h1{margin:0; font-size:19px; font-weight:800; letter-spacing:-.03em}
-  p{margin:10px 0 0; font-size:14px; line-height:1.65; color:var(--t2)}
+  main{width:100%; max-width:360px; text-align:center}
+  img{display:block; width:72px; height:48px; margin:0 auto 28px}
+  h1{margin:0; font-size:20px; font-weight:700; letter-spacing:-.02em}
+  p{margin:10px 0 0; font-size:14px; line-height:1.6; color:var(--t2)}
   button{
-    margin-top:20px; width:100%; height:46px; border:0; border-radius:13px; cursor:pointer;
-    background:var(--lime); color:#fff; font:inherit; font-size:15px; font-weight:700;
+    width:100%; height:48px; border:0; border-radius:12px; cursor:pointer;
+    font:inherit; font-size:15px; font-weight:600; transition:background .15s ease-out, transform .1s ease-out;
   }
+  button:active{transform:scale(.98)}
   button:disabled{opacity:.55; cursor:default}
-  button:focus-visible{outline:2px solid var(--lime-deep); outline-offset:2px}
-  .detail{
-    margin-top:16px; font-size:11.5px; color:var(--t3); word-break:break-all;
-    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-  }
-  .retrying{margin-top:12px; font-size:12px; color:var(--t3)}
+  button:focus-visible{outline:2px solid var(--green-deep); outline-offset:2px}
+  #retry{margin-top:28px; background:var(--green); color:#fff}
+  #retry:hover:enabled{background:var(--green-deep)}
+  #prod{margin-top:8px; background:transparent; color:var(--t2); border:1px solid var(--line)}
+  #status,#detail{min-height:18px; margin-top:16px; font-size:12px; color:var(--t3)}
+  #detail{margin-top:4px; word-break:break-all}
+  @media (prefers-reduced-motion:reduce){button{transition:none}}
 </style>
 </head>
 <body>
-  <div class="card">
-    <div class="mark" aria-hidden="true">
-      <svg viewBox="0 0 512 512"><path d="M47.6 300.4L228.3 469.1c7.5 7 17.4 10.9 27.7 10.9s20.2-3.9 27.7-10.9L464.4 300.4c30.4-28.3 47.6-68 47.6-109.5v-5.8c0-69.9-50.5-129.5-119.4-141C347 36.5 300.6 51.4 268 84L256 96 244 84c-32.6-32.6-79-47.5-124.6-39.9C50.5 55.6 0 115.2 0 185.1v5.8c0 41.5 17.2 81.2 47.6 109.5z"/></svg>
-    </div>
-    <h1 id="title">서버에 연결하지 못했어요</h1>
-    <p id="body">인터넷 연결을 확인한 뒤 다시 시도해 주세요. 연결이 돌아오면 자동으로 다시 열립니다.</p>
-    <button id="retry" type="button">다시 시도</button>
-    <div class="retrying" id="status"></div>
-    <div class="detail" id="detail"></div>
-  </div>
+  <main>
+    <img src="assets/mark.png" alt="">
+    <h1 id="title"></h1>
+    <p id="body"></p>
+    <button id="retry" type="button"></button>
+    <button id="prod" type="button" hidden></button>
+    <div id="status" role="status"></div>
+    <div id="detail"></div>
+  </main>
 
 <script>
 (function () {
+  var KO = {
+    app: '위디',
+    title: '위디에 연결하지 못했어요',
+    body: '인터넷 연결을 확인하고 다시 시도해 주세요. 연결되면 저절로 다시 열려요.',
+    crashTitle: '화면이 갑자기 멈췄어요',
+    crashBody: '다시 시도를 누르면 화면을 새로 열어요. 자꾸 멈추면 문의를 남겨 주세요.',
+    retry: '다시 시도',
+    prod: '운영 서버로 돌아가기',
+    opening: '다시 여는 중이에요',
+    waiting: function (s) { return '연결을 기다리고 있어요. ' + s + '초 뒤에 다시 시도할게요.'; }
+  };
+  var EN = {
+    app: 'Withy',
+    title: 'Can’t reach Withy',
+    body: 'Check your internet connection and try again. Withy will reopen on its own once you’re back online.',
+    crashTitle: 'This screen stopped responding',
+    crashBody: 'Try again to reload it. If it keeps happening, please let us know.',
+    retry: 'Try Again',
+    prod: 'Back to Production Server',
+    opening: 'Reopening…',
+    waiting: function (s) { return 'Waiting for a connection. Trying again in ' + s + ' seconds.'; }
+  };
+  var ko = /^ko/i.test(navigator.language || '');
+  var t = ko ? KO : EN;
+  document.documentElement.lang = ko ? 'ko' : 'en';
+  document.title = t.app;
+
+  var $ = function (id) { return document.getElementById(id); };
   var params = new URLSearchParams(location.search);
   var code = params.get('code') || '';
-  var desc = params.get('desc') || '';
+  var PROD = 'https://andrew-studio.cloud/withy/home';
+  // 껍데기가 열려던 주소로만 돌아간다.
   var target = params.get('url') || '';
+  var destination = /^https?:\/\//i.test(target) ? target : PROD;
 
-  // Only ever navigate back to an https URL we were actually asked to load.
-  var HOME = 'https://mohe.today/withy/home';
-  var destination = /^https?:\/\//i.test(target) ? target : HOME;
+  var crash = code === 'crash';
+  $('title').textContent = crash ? t.crashTitle : t.title;
+  $('body').textContent = crash ? t.crashBody : t.body;
+  $('retry').textContent = t.retry;
+  $('prod').textContent = t.prod;
+  $('detail').textContent = [params.get('desc'), crash ? '' : code].filter(Boolean).join(' ');
 
-  if (code === 'crash') {
-    document.getElementById('title').textContent = '화면이 예기치 않게 종료됐어요';
-    document.getElementById('body').textContent = '다시 시도를 누르면 앱을 새로 엽니다. 계속 반복되면 문의를 남겨주세요.';
+  function go(url) {
+    $('retry').disabled = true;
+    $('status').textContent = t.opening;
+    location.replace(url);
+  }
+  $('retry').addEventListener('click', function () { go(destination); });
+
+  // 개발 서버가 꺼져 있으면 여기서 못 빠져나가니 운영으로 가는 길을 준다.
+  if (/^https:\/\/develop\./i.test(destination)) {
+    $('prod').hidden = false;
+    $('prod').addEventListener('click', function () { go(PROD); });
   }
 
-  document.getElementById('detail').textContent = [code && ('code ' + code), desc].filter(Boolean).join(' · ');
-
-  var btn = document.getElementById('retry');
-  var status = document.getElementById('status');
-  var attempts = 0;
-
-  function go() {
-    btn.disabled = true;
-    status.textContent = '다시 여는 중…';
-    location.replace(destination);
+  // 잠깐 끊긴 건 저절로 돌아오고, 오래 끊겨도 서버를 자꾸 두드리지 않게 점점 뜸하게 시도한다.
+  // 다시 실패하면 이 화면이 새로 열리므로 몇 번째인지는 세션에 적어 둔다.
+  var tries = 0;
+  try { tries = Number(sessionStorage.getItem('tries')) || 0; } catch (e) { /* 저장소가 없으면 늘 처음으로 */ }
+  function wait() {
+    var s = Math.min(30, 5 * (tries + 1));
+    $('status').textContent = t.waiting(s);
+    setTimeout(function () {
+      if (!navigator.onLine) { tries += 1; wait(); return; }
+      try { sessionStorage.setItem('tries', String(tries + 1)); } catch (e) { /* 위와 같음 */ }
+      go(destination);
+    }, s * 1000);
   }
-
-  btn.addEventListener('click', go);
-
-  // Auto-retry with a slow backoff so a brief blip heals itself without the
-  // user touching anything, but a long outage doesn't hammer the server.
-  function tick() {
-    attempts += 1;
-    if (navigator.onLine) { go(); return; }
-    var wait = Math.min(30, 5 * attempts);
-    status.textContent = '연결을 기다리는 중… (' + wait + '초 후 재시도)';
-    setTimeout(tick, wait * 1000);
-  }
-  setTimeout(tick, 5000);
-  window.addEventListener('online', go);
+  wait();
+  window.addEventListener('online', function () { go(destination); });
 })();
 </script>
 </body>

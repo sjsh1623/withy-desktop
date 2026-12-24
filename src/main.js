@@ -1,56 +1,63 @@
 'use strict';
 
 const {
-  app, BrowserWindow, ipcMain, shell, Notification,
-  globalShortcut, nativeImage, dialog,
+  app, BrowserWindow, ipcMain, shell, Notification, nativeImage, nativeTheme, session, globalShortcut,
 } = require('electron');
 const path = require('node:path');
-const http = require('node:http');
-const crypto = require('node:crypto');
-const https = require('node:https');
+
+// 자동 점검은 쓰던 앱과 자료 폴더를 나눠 쓴다 — 로그인도 한 번만 켜기 잠금도 건드리지 않게.
+if (process.env.WITHY_SMOKE) app.setPath('userData', path.join(path.resolve(process.env.WITHY_SMOKE), 'userdata'));
 
 const {
-  APP_URL, PROTOCOL, RELEASES_URL,
-  GOOGLE_DESKTOP_CLIENT_ID, GOOGLE_DESKTOP_CLIENT_SECRET,
-  GOOGLE_AUTH_ENDPOINT, GOOGLE_TOKEN_ENDPOINT,
+  SERVERS, PROTOCOL, APP_ID, overrideUrl, serverOf,
   isInternalUrl, isOAuthPopupUrl, isGoogleAuthUrl, deepLinkToPath,
 } = require('./config');
+const settings = require('./settings');
 const windowState = require('./windowState');
+const { t } = require('./strings');
+const { frameOptions, refreshFrame } = require('./frame');
 const { buildMenu } = require('./menu');
+const { syncTray } = require('./tray');
+const { createQuick } = require('./quick');
+const prefs = require('./prefs');
+const { beginExternalAuth, endExternalAuth, onAuthResult } = require('./auth');
+const { initAutoUpdate, checkForUpdates, installUpdate } = require('./updates');
 
 const isMac = process.platform === 'darwin';
+const isWin = process.platform === 'win32';
 const PRELOAD = path.join(__dirname, 'preload.js');
 const OFFLINE_PAGE = path.join(__dirname, 'offline.html');
+const asset = name => path.join(__dirname, 'assets', name);
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
 /** @type {BrowserWindow | null} */
 let chatWindow = null;
 
-// Deep link that arrived before the window existed (cold start from a
-// withy:// URL). Replayed once the renderer signals it's ready.
-let pendingDeepLink = null;
-let rendererReady = false;
+let origin = SERVERS.prod;     // 지금 보고 있는 서버
+let rendererReady = false;     // 큰 창의 웹이 메시지를 받을 수 있는지
+let pendingPath = null;        // 그 전에 눌린 화면 이동
+let pendingCommand = null;     // 그 전에 눌린 명령
+let shell2 = false;            // 지금 서버의 웹이 셸 2를 아는지(예전 웹에는 빠른 입력 화면이 없다)
+let updateReady = false;
+let quitting = false;
 
-// ── windows ────────────────────────────────────────────────────────────────
+const alive = win => !!win && !win.isDestroyed();
+const urlFor = routePath => new URL(`/withy${routePath.startsWith('/') ? '' : '/'}${routePath}`, origin).toString();
 
-function createMainWindow() {
-  const bounds = windowState.restore('main', {
-    width: 1240,
-    height: 800,
-    minWidth: 960,
-    minHeight: 620,
-  });
+// ── 창 ─────────────────────────────────────────────────────────────────────
 
-  mainWindow = new BrowserWindow({
+/** 웹이 위쪽을 직접 그리는 창들. */
+const ownsTop = new WeakSet();
+
+function openWindow(key, size, title, url) {
+  const { __maximized, ...bounds } = windowState.restore(key, size);
+  const win = new BrowserWindow({
     ...bounds,
     show: false,
-    backgroundColor: '#F4F6F8',
-    title: 'Withy',
-    // Native chrome on both platforms. A custom title bar would need the SPA
-    // to reserve space for the traffic lights, and the SPA is also served to
-    // plain browsers where that space would be dead padding.
-    titleBarStyle: 'default',
+    title,
+    autoHideMenuBar: true,
+    ...frameOptions(),
     webPreferences: {
       preload: PRELOAD,
       contextIsolation: true,
@@ -59,79 +66,77 @@ function createMainWindow() {
       spellcheck: true,
     },
   });
+  if (__maximized) win.maximize();
+  windowState.track(key, win);
+  wireWindow(win);
 
-  if (bounds.__maximized) mainWindow.maximize();
-  windowState.track('main', mainWindow);
-  wireWindow(mainWindow);
+  // 첫 그림이 준비되면 보인다(흰 번쩍임 방지). 서버가 늦으면 3초 뒤에는 그냥 보인다 —
+  // 켰는데 아무것도 안 나오는 것보다 낫다.
+  const reveal = () => { if (alive(win) && !win.isVisible()) win.show(); };
+  const late = setTimeout(reveal, 3000);
+  win.once('ready-to-show', () => { clearTimeout(late); reveal(); });
+  win.once('closed', () => clearTimeout(late));
 
-  mainWindow.once('ready-to-show', () => mainWindow.show());
-  mainWindow.on('closed', () => { mainWindow = null; rendererReady = false; });
-
-  load(mainWindow, APP_URL);
-  return mainWindow;
+  load(win, url);
+  return win;
 }
 
-/**
- * Chat in its own window (⌘⇧C). Same session, so it shares the login — it's
- * just a second view onto the same origin.
- */
+function createMainWindow(url = overrideUrl || urlFor('/home')) {
+  const win = openWindow('main', { width: 1360, height: 860, minWidth: 1000, minHeight: 640 }, t('app'), url);
+  mainWindow = win;
+
+  win.webContents.on('did-navigate', (_e, to) => {
+    rendererReady = false;
+    noteServer(to);
+  });
+
+  // 아이콘이 켜져 있으면 창을 닫아도 앱은 남는다. 웹도 살아 있어야 알림을 받으니 숨기기만 한다.
+  win.on('close', event => {
+    if (quitting || !settings.get('tray')) return;
+    event.preventDefault();
+    if (win.isFullScreen()) {
+      win.once('leave-full-screen', () => win.hide());
+      win.setFullScreen(false);
+    } else {
+      win.hide();
+    }
+    if (isWin) trayHint();
+  });
+  win.on('closed', () => {
+    mainWindow = null;
+    rendererReady = false;
+    quitIfEmpty();
+  });
+  return win;
+}
+
+/** 채팅을 따로 띄운 창(⇧⌘C). 로그인은 같이 쓴다. */
 function openChatWindow() {
-  if (chatWindow && !chatWindow.isDestroyed()) {
+  if (alive(chatWindow)) {
     chatWindow.show();
     chatWindow.focus();
-    return chatWindow;
+    return;
   }
-  const bounds = windowState.restore('chat', {
-    width: 460, height: 760, minWidth: 380, minHeight: 480,
-  });
-  chatWindow = new BrowserWindow({
-    ...bounds,
-    show: false,
-    backgroundColor: '#F4F6F8',
-    title: 'Withy — 채팅',
-    webPreferences: {
-      preload: PRELOAD,
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  });
-  windowState.track('chat', chatWindow);
-  wireWindow(chatWindow);
-  chatWindow.once('ready-to-show', () => chatWindow.show());
-  chatWindow.on('closed', () => { chatWindow = null; });
-  load(chatWindow, urlForPath('/chat'));
-  return chatWindow;
+  chatWindow = openWindow('chat', { width: 460, height: 760, minWidth: 380, minHeight: 480 }, t('chatWindow'), urlFor('/chat'));
+  chatWindow.on('closed', () => { chatWindow = null; quitIfEmpty(); });
 }
 
-function urlForPath(routePath) {
-  try {
-    const base = new URL(APP_URL);
-    const clean = routePath.startsWith('/') ? routePath : `/${routePath}`;
-    // The SPA is served under /withy (vite base + Router basename).
-    return new URL(`/withy${clean}`, base.origin).toString();
-  } catch {
-    return APP_URL;
-  }
+/** 윈도우에서 아이콘을 껐으면 마지막 창을 닫을 때 끝낸다. 숨겨 둔 빠른 입력 창은 세지 않는다. */
+function quitIfEmpty() {
+  if (!isMac && !settings.get('tray') && !alive(mainWindow) && !alive(chatWindow)) app.quit();
 }
 
-/** Navigation policy + failure handling shared by every window we own. */
+/** 창마다 똑같이 지키는 것: 바깥 주소는 기본 브라우저로, 못 열면 다시 시도 화면으로. */
 function wireWindow(win) {
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    // A Google sign-in popup can only dead-end in here: Electron cannot answer
-    // the passkey challenge Google now leads with. Whatever asked for it —
-    // an older web bundle, a fallback path — gets the system-browser flow
-    // instead, which is the only one that can actually finish.
+  const wc = win.webContents;
+
+  wc.setWindowOpenHandler(({ url }) => {
+    // 구글 로그인 창은 앱 안에서 끝낼 수 없다(패스키). 누가 부르든 기본 브라우저 로그인으로 바꾼다.
     if (isGoogleAuthUrl(url)) {
       beginExternalAuth('google');
       return { action: 'deny' };
     }
-    // Sign-in popups must stay in-process. Google Identity Services and
-    // Apple's appleid.js both `window.open` their consent screen and read the
-    // result back through `window.opener`; sending that to the system browser
-    // means the user signs in successfully somewhere the app can never hear
-    // from — the "다른 브라우저에 뜨고 로그인해도 반응 없음" failure. Allowing
-    // it returns a real child window with the opener relationship intact.
+    // 애플 로그인 팝업은 결과를 window.opener 로 돌려주므로 앱 안에 진짜 자식 창으로 연다.
     if (isOAuthPopupUrl(url)) {
       return {
         action: 'allow',
@@ -139,214 +144,226 @@ function wireWindow(win) {
           width: 520,
           height: 700,
           minimizable: false,
-          // No preload — our bridge has no business inside Google's or
-          // Apple's page, and this window isn't ours to extend.
+          autoHideMenuBar: true,
+          // preload 를 넣지 않는다 — 애플 화면에 우리 다리를 놓을 까닭이 없다.
           webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
         },
       };
     }
-    if (isInternalUrl(url)) {
-      // Internal links that ask for a new window (invite share, admin detail)
-      // stay inside the app — just navigate the window that asked.
-      win.loadURL(url);
-    } else {
-      void shell.openExternal(url);
-    }
+    if (isInternalUrl(url)) load(win === quick.window() ? focusMain() : win, url);
+    else openOutside(url);
     return { action: 'deny' };
   });
 
-  // Full page navigations to a third-party host (App Store, legal pages hosted
-  // elsewhere) go to the system browser. Without this an accidental link could
-  // strand the user on a page with no address bar. OAuth hosts are exempt —
-  // a consent flow redirects between google/apple URLs several times before
-  // handing the result back to the opener.
-  win.webContents.on('will-navigate', (event, url) => {
+  // 로그인 팝업에서 또 여는 창(비밀번호 찾기 같은 것)은 기본 브라우저로.
+  wc.on('did-create-window', child => {
+    child.webContents.setWindowOpenHandler(({ url }) => {
+      openOutside(url);
+      return { action: 'deny' };
+    });
+  });
+
+  wc.on('will-navigate', (event, legacyUrl) => {
+    const url = event.url || legacyUrl;
     if (isInternalUrl(url) || isOAuthPopupUrl(url)) return;
     event.preventDefault();
-    void shell.openExternal(url);
+    openOutside(url);
   });
 
-  // Offline / server down → our own retry page instead of Chromium's
-  // "ERR_INTERNET_DISCONNECTED" interstitial.
-  win.webContents.on('did-fail-load', (_e, errorCode, errorDesc, validatedURL, isMainFrame) => {
-    if (!isMainFrame) return;
-    // -3 is ERR_ABORTED, fired for ordinary navigation races.
-    if (errorCode === -3) return;
-    void win.loadFile(OFFLINE_PAGE, { query: { code: String(errorCode), desc: errorDesc || '', url: validatedURL || '' } });
+  // 새 페이지는 위쪽을 맡지 않은 상태에서 시작한다(preload 도 끌기 띠를 다시 그린다).
+  wc.on('did-navigate', () => {
+    ownsTop.delete(win);
+    if (win !== quick.window()) refreshFrame(win, false);
   });
 
-  win.webContents.on('render-process-gone', (_e, details) => {
+  wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return; // -3: 다른 주소로 넘어가느라 그만둔 것
+    showOffline(win, { code: String(code), desc: desc || '', url: url || '' });
+  });
+
+  wc.on('render-process-gone', (_e, details) => {
     if (details.reason === 'clean-exit') return;
-    void win.loadFile(OFFLINE_PAGE, { query: { code: 'crash', desc: details.reason } });
+    showOffline(win, { code: 'crash', desc: details.reason, url: urlFor('/home') });
   });
+
+  // 웹의 긴 제목 대신 앱 이름을 둔다(작업 표시줄 · 윈도우 메뉴에 보인다).
+  win.on('page-title-updated', event => event.preventDefault());
+}
+
+function openOutside(url) {
+  if (/^https?:\/\//i.test(url) || /^mailto:/i.test(url)) void shell.openExternal(url);
+}
+
+function showOffline(win, query) {
+  // 빠른 입력 창에는 다시 시도 화면을 띄우지 않는다. 다음에 부를 때 다시 연다(quick.js).
+  if (!alive(win) || win === quick.window()) return;
+  void win.loadFile(OFFLINE_PAGE, { query });
 }
 
 function load(win, url) {
-  win.loadURL(url).catch(() => {
-    void win.loadFile(OFFLINE_PAGE, { query: { code: 'load', desc: '', url } });
-  });
+  win.loadURL(url).catch(() => { /* did-fail-load 가 처리한다 */ });
 }
 
-// ── renderer messaging ─────────────────────────────────────────────────────
-
 function focusMain() {
-  if (!mainWindow || mainWindow.isDestroyed()) return createMainWindow();
+  if (!alive(mainWindow)) return createMainWindow();
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
   return mainWindow;
 }
 
-/** Ask the SPA to route somewhere. Falls back to a hard load if it can't. */
+// ── 서버(운영 · 개발) ──────────────────────────────────────────────────────
+
+/** 웹 안에서 서버를 바꾸면 주소가 바뀐다. 다음에 켤 때 그 서버로 열고 다른 창도 맞춘다. */
+function noteServer(url) {
+  if (!isInternalUrl(url)) return;
+  const next = new URL(url).origin;
+  if (next === origin) return;
+  origin = next;
+  shell2 = false;
+  const server = serverOf(url);
+  if (server && !overrideUrl) settings.set('server', server);
+  quick.reset();
+  if (alive(chatWindow)) load(chatWindow, urlFor('/chat'));
+  refreshMenus();
+}
+
+function backToProd() {
+  load(focusMain(), `${SERVERS.prod}/withy/home`);
+}
+
+// ── 웹에 말 걸기 ───────────────────────────────────────────────────────────
+
+/** 화면을 옮긴다. 웹이 아직 못 받으면 그 주소를 바로 연다. */
 function sendNavigate(routePath) {
   const win = focusMain();
-  if (!win) return;
   if (rendererReady) {
     win.webContents.send('withy:navigate', routePath);
   } else {
-    pendingDeepLink = routePath;
-    load(win, urlForPath(routePath));
+    pendingPath = routePath;
+    load(win, urlFor(routePath));
   }
 }
 
-/** Menu / shortcut commands the SPA acts on (quick add, palette, …). */
-function sendCommand(command, payload) {
+/** 메뉴 · 단축키 명령(새 지출, 찾기 …). */
+function sendCommand(command, payload = null) {
   const win = focusMain();
-  if (!win) return;
-  win.webContents.send('withy:command', { command, payload: payload ?? null });
+  if (rendererReady) win.webContents.send('withy:command', { command, payload });
+  else pendingCommand = { command, payload };
 }
 
-function handleDeepLink(rawUrl) {
+function openDeepLink(rawUrl) {
   const routePath = deepLinkToPath(rawUrl);
   if (!routePath) return;
-  if (rendererReady) sendNavigate(routePath);
-  else pendingDeepLink = routePath;
+  if (app.isReady()) sendNavigate(routePath);
+  else pendingPath = routePath;
 }
 
-// ── app lifecycle ──────────────────────────────────────────────────────────
+// ── 빠른 입력 ──────────────────────────────────────────────────────────────
 
-// One instance only: a second launch (or a deep-link click) focuses the
-// running app rather than spawning a duplicate that fights over the session.
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
-  app.on('second-instance', (_event, argv) => {
-    // Windows/Linux deliver the deep link as an argv entry.
-    const link = argv.find(a => typeof a === 'string' && a.startsWith(`${PROTOCOL}://`));
-    if (link) handleDeepLink(link);
-    focusMain();
-  });
-
-  // macOS delivers it as an event, before *or* after `ready`.
-  app.on('open-url', (event, url) => {
-    event.preventDefault();
-    handleDeepLink(url);
-  });
-
-  app.whenReady().then(() => {
-    registerProtocol();
-    createMainWindow();
-    buildMenu({ sendNavigate, sendCommand, openChatWindow, checkForUpdates });
-    registerGlobalShortcuts();
-    initAutoUpdate();
-
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
-      else focusMain();
-    });
-  });
-
-  app.on('window-all-closed', () => {
-    // macOS convention: the app stays alive in the dock. Elsewhere, closing
-    // the last window quits.
-    if (!isMac) app.quit();
-  });
-
-  app.on('will-quit', () => globalShortcut.unregisterAll());
-}
-
-function registerProtocol() {
-  // In dev (`electron .`) the executable is Electron itself, so the handler
-  // has to be registered with the script path or macOS/Windows registers the
-  // wrong binary.
-  if (process.defaultApp && process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
-  } else {
-    app.setAsDefaultProtocolClient(PROTOCOL);
-  }
-}
-
-function registerGlobalShortcuts() {
-  // Works while the app is in the background — the "적어두고 바로 사라지는"
-  // capture from the mockup.
-  const ok = globalShortcut.register('CommandOrControl+Alt+Space', () => {
-    focusMain();
-    sendCommand('quick-add');
-  });
-  if (!ok) {
-    // Another app already owns it. Not fatal — the in-app ⌘N still works.
-    console.warn('[withy] global shortcut CommandOrControl+Alt+Space unavailable');
-  }
-}
-
-// ── IPC (see preload.js for the renderer-facing surface) ───────────────────
-
-ipcMain.on('withy:ready', event => {
-  if (BrowserWindow.fromWebContents(event.sender) !== mainWindow) return;
-  rendererReady = true;
-  if (pendingDeepLink) {
-    const p = pendingDeepLink;
-    pendingDeepLink = null;
-    event.sender.send('withy:navigate', p);
-  }
+const addInMain = () => sendCommand('quick-add');
+const quick = createQuick({
+  url: () => urlFor('/quick'),
+  preload: PRELOAD,
+  wire: wireWindow,
+  fallback: addInMain,
 });
+const openQuick = () => (shell2 ? quick.open() : addInMain());
 
-ipcMain.on('withy:notify', (event, payload) => {
+/** 웹이 셸 2를 안다고 처음 알려 왔을 때. 한가해지면 빠른 입력 창을 미리 만들어 둔다. */
+function noteShell2(event) {
+  if (shell2 || new URL(event.senderFrame.url).origin !== origin) return;
+  shell2 = true;
+  setTimeout(() => { if (shell2 && !quitting) quick.ensure(); }, 4000);
+}
+
+// ── 메뉴 · 아이콘 · 알림 ───────────────────────────────────────────────────
+
+function refreshMenus() {
+  const toProd = origin === SERVERS.dev ? backToProd : undefined;
+  buildMenu({ sendNavigate, sendCommand, openChatWindow, openQuick, checkForUpdates, backToProd: toProd });
+  syncTray(settings.get('tray'), {
+    open: () => void focusMain(),
+    quick: openQuick,
+    quit: () => app.quit(),
+    backToProd: toProd,
+    installUpdate: updateReady ? () => { quitting = true; installUpdate(); } : undefined,
+  });
+}
+
+// 알림을 붙들고 있지 않으면 정리되면서 눌러도 반응이 없다.
+const shownNotifications = new Set();
+let lastNotice = { key: '', from: 0, at: 0 };
+
+function notify({ title, body, silent, onClick }) {
   if (!Notification.isSupported()) return;
-  const { title, body, routePath, silent } = payload || {};
-  if (!title && !body) return;
-  const n = new Notification({
-    title: String(title || 'Withy'),
-    body: String(body || ''),
-    silent: !!silent,
-  });
-  n.on('click', () => {
-    focusMain();
-    if (routePath) sendNavigate(String(routePath));
-  });
+  const n = new Notification({ title, body, silent });
+  shownNotifications.add(n);
+  const done = () => shownNotifications.delete(n);
+  n.on('click', () => { done(); onClick(); });
+  n.on('close', done);
+  n.on('failed', done);
   n.show();
+}
+
+function trayHint() {
+  if (settings.get('trayHintShown')) return;
+  settings.set('trayHintShown', true);
+  notify({ title: t('trayHintTitle'), body: t('trayHintBody'), silent: true, onClick: focusMain });
+}
+
+// ── 웹이 부르는 것(preload.js) ─────────────────────────────────────────────
+
+/** 우리 주소의 웹이 보낸 것만 받는다. 로그인하느라 창에 잠깐 뜬 남의 화면은 듣지 않는다. */
+const fromApp = event => !!event.senderFrame && isInternalUrl(event.senderFrame.url);
+const on = (channel, fn) => ipcMain.on(channel, (event, arg) => { if (fromApp(event)) fn(arg, event); });
+const onShell2 = (channel, fn) => on(channel, (arg, event) => { noteShell2(event); fn(arg, event); });
+const winOf = event => BrowserWindow.fromWebContents(event.sender);
+
+on('withy:ready', (_arg, event) => {
+  if (winOf(event) !== mainWindow) return;
+  rendererReady = true;
+  if (pendingPath) event.sender.send('withy:navigate', pendingPath);
+  if (pendingCommand) event.sender.send('withy:command', pendingCommand);
+  pendingPath = null;
+  pendingCommand = null;
 });
 
-ipcMain.on('withy:badge', (_event, count) => {
-  const n = Number(count) || 0;
-  if (isMac) {
+on('withy:notify', (payload, event) => {
+  const title = String(payload?.title || '');
+  const body = String(payload?.body || '');
+  if (!title && !body) return;
+  // 위디를 보고 있으면 화면이 이미 알려 준다.
+  if ([mainWindow, chatWindow].some(w => alive(w) && w.isFocused())) return;
+  // 창이 둘 열려 있으면 같은 알림을 둘 다 부탁한다.
+  const key = `${title}\n${body}`;
+  const from = event.sender.id;
+  const now = Date.now();
+  if (key === lastNotice.key && from !== lastNotice.from && now - lastNotice.at < 5000) return;
+  lastNotice = { key, from, at: now };
+  const routePath = payload.routePath ? String(payload.routePath) : null;
+  notify({
+    title: title || t('app'),
+    body,
+    silent: !!payload.silent,
+    onClick: () => (routePath ? sendNavigate(routePath) : focusMain()),
+  });
+});
+
+on('withy:badge', count => {
+  const n = Math.max(0, Number(count) || 0);
+  if (!isWin) {
     app.setBadgeCount(n);
-    return;
+  } else if (alive(mainWindow)) {
+    // 16px 안에 숫자는 읽히지 않아서 점만 찍는다.
+    mainWindow.setOverlayIcon(n ? nativeImage.createFromPath(asset('badge.png')) : null, n ? t('badge', n) : '');
   }
-  // Windows taskbar overlay — a dot is enough, the number is unreadable at
-  // 16px anyway.
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (n <= 0) {
-    mainWindow.setOverlayIcon(null, '');
-    return;
-  }
-  const dot = nativeImage.createFromDataURL(
-    'data:image/svg+xml;base64,' + Buffer.from(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">' +
-      '<circle cx="8" cy="8" r="7" fill="#F04452"/></svg>'
-    ).toString('base64')
-  );
-  mainWindow.setOverlayIcon(dot, `읽지 않음 ${n}개`);
 });
 
-ipcMain.on('withy:open-external', (_event, url) => {
-  if (typeof url !== 'string') return;
-  if (!/^https?:\/\//i.test(url)) return;
-  void shell.openExternal(url);
-});
-
-ipcMain.on('withy:open-chat-window', () => openChatWindow());
+on('withy:open-external', url => { if (typeof url === 'string') openOutside(url); });
+on('withy:open-chat-window', () => openChatWindow());
+on('withy:begin-external-auth', provider => beginExternalAuth(provider === 'apple' ? 'apple' : 'google'));
+on('withy:cancel-external-auth', () => endExternalAuth());
 
 ipcMain.handle('withy:info', () => ({
   isDesktopApp: true,
@@ -356,266 +373,125 @@ ipcMain.handle('withy:info', () => ({
   electron: process.versions.electron,
 }));
 
-// ── external (system browser) sign-in ──────────────────────────────────────
-//
-// Google increasingly answers sign-in with a passkey challenge, and Electron
-// cannot perform one: WebAuthn's platform authenticator needs Chromium wired
-// into macOS through a browser-only entitlement that a normal app doesn't get.
-// In-app the user reaches "Complete sign-in using your passkey" and stops.
-//
-// So we do what desktop apps do (RFC 8252): hand the flow to the real browser
-// and take the answer back on a loopback listener. The browser owns the
-// credential ceremony — passkeys, password managers, existing sessions all
-// work — and 127.0.0.1 is the recommended return channel because the port is
-// held by *this* process, so no other local app can claim it (unlike a custom
-// scheme, which anyone may register).
-//
-// The page the browser opens is our own /withy/login with `desktopAuth=<port>`;
-// it runs the same Google SDK it always has and hands the resulting ID token
-// back here. Nothing new is trusted server-side — the token's audience is the
-// same web client id the SPA already uses.
-
-/** @type {{ server: import('node:http').Server, timer: NodeJS.Timeout } | null} */
-let authListener = null;
-
-const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
-
-function endExternalAuth() {
-  if (!authListener) return;
-  clearTimeout(authListener.timer);
-  try { authListener.server.close(); } catch { /* already closing */ }
-  authListener = null;
-}
-
-function authDonePage(ok) {
-  const title = ok ? '확인됐어요' : '로그인하지 못했어요';
-  const body = ok ? 'Withy 앱으로 돌아가세요. 이 창은 닫아도 됩니다.'
-                  : '앱에서 다시 시도해 주세요. 이 창은 닫아도 됩니다.';
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
-<title>Withy</title><style>
-body{margin:0;height:100vh;display:grid;place-items:center;background:#F4F6F8;
-font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI",system-ui,sans-serif;color:#191F28}
-.c{text-align:center;max-width:22rem;padding:24px}
-h1{font-size:19px;margin:0 0 8px;letter-spacing:-.02em}
-p{margin:0;font-size:14px;line-height:1.6;color:#4E5968}
-</style></head><body><div class="c"><h1>${title}</h1><p>${body}</p></div>
-<script>
-  // Close the tab we borrowed. Browsers refuse window.close() on tabs a script
-  // didn't open, but a tab handed over by the OS and then only *redirected*
-  // (Google's authorize hops are 302s, which replace rather than push history)
-  // still qualifies — measured on Chrome, including through the redirect
-  // chain. If a browser declines, the message above is the fallback, so this
-  // degrades to exactly the previous behaviour.
-  setTimeout(function () { try { window.close(); } catch (e) {} }, 400);
-</script>
-</body></html>`;
-}
-
-function b64url(buf) {
-  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-/** Swaps the authorization code for tokens. PKCE stands in for a client secret. */
-function exchangeCode({ code, verifier, redirectUri }) {
-  const body = new URLSearchParams({
-    code,
-    client_id: GOOGLE_DESKTOP_CLIENT_ID,
-    client_secret: GOOGLE_DESKTOP_CLIENT_SECRET,
-    code_verifier: verifier,
-    redirect_uri: redirectUri,
-    grant_type: 'authorization_code',
-  }).toString();
-
-  return new Promise((resolve, reject) => {
-    const req = https.request(GOOGLE_TOKEN_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Content-Length': Buffer.byteLength(body),
-      },
-    }, res => {
-      let raw = '';
-      res.on('data', c => { raw += c; });
-      res.on('end', () => {
-        try {
-          const json = JSON.parse(raw);
-          if (json.id_token) resolve(json.id_token);
-          else reject(new Error(json.error_description || json.error || 'no id_token'));
-        } catch (e) { reject(e); }
-      });
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
-}
-
-/**
- * Google sign-in through the system browser (RFC 8252).
- *
- * Electron cannot perform a passkey ceremony — WebAuthn's platform
- * authenticator needs Chromium wired into macOS through a browser-only
- * entitlement — so an in-app popup dead-ends at "complete sign-in using your
- * passkey". Every desktop app that supports Google sign-in solves this the
- * same way: send the user to their real browser, listen on loopback for the
- * redirect, exchange the code with PKCE.
- *
- * Loopback rather than a custom scheme because the port is held by *this*
- * process — no other local app can claim it, whereas anyone may register
- * `withy://`. `state` is checked to reject a redirect we didn't start.
- */
-function beginExternalAuth(provider) {
-  endExternalAuth();
-
-  const state = b64url(crypto.randomBytes(24));
-  const verifier = b64url(crypto.randomBytes(32));
-  const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
-
-  // Captured at listen time. Reading `server.address()` inside the request
-  // handler crashed with "Cannot read properties of null": the browser fetches
-  // /favicon.ico right after rendering the return page, by which point we have
-  // already closed the listener and address() is null.
-  let port = 0;
-  let settled = false;
-
-  const server = http.createServer((req, res) => {
-    let u = null;
-    try { u = new URL(req.url || '/', `http://127.0.0.1:${port}`); } catch { /* ignore */ }
-
-    // Only the redirect itself carries these. Anything else — favicon, a
-    // reload, a stray probe — must not be mistaken for the callback, and must
-    // not run once we've already answered.
-    const isCallback = !!u && (u.searchParams.has('code') || u.searchParams.has('error'));
-    if (settled || !isCallback) {
-      res.writeHead(204).end();
-      return;
-    }
-    settled = true;
-
-    let code = null;
-    let failure = 'no_code';
-    if (u.searchParams.get('state') !== state) failure = 'state_mismatch';
-    else if (u.searchParams.get('error')) failure = u.searchParams.get('error');
-    else code = u.searchParams.get('code');
-
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    // Deliberately does not claim success: the token exchange still has to
-    // happen, and the app is the one that knows whether it worked.
-    res.end(authDonePage(!!code));
-
-    const redirectUri = `http://127.0.0.1:${port}`;
-    endExternalAuth();
-
-    const deliver = (idToken, error) => {
-      const win = focusMain();
-      if (win) win.webContents.send('withy:auth-result', { provider, idToken: idToken || null, error: error || null });
-    };
-
-    if (!code) { deliver(null, failure); return; }
-    exchangeCode({ code, verifier, redirectUri })
-      .then(idToken => deliver(idToken, null))
-      .catch(err => deliver(null, err?.message || 'exchange_failed'));
-  });
-
-  server.on('error', () => {
-    endExternalAuth();
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('withy:auth-result', { provider, idToken: null, error: 'listen_failed' });
-    }
-  });
-
-  // Port 0 = the OS picks a free one. Google allows any port on the loopback
-  // address for installed-app clients, so nothing needs pre-registering.
-  server.listen(0, '127.0.0.1', () => {
-    port = server.address().port;
-    const url = new URL(GOOGLE_AUTH_ENDPOINT);
-    url.searchParams.set('client_id', GOOGLE_DESKTOP_CLIENT_ID);
-    url.searchParams.set('redirect_uri', `http://127.0.0.1:${port}`);
-    url.searchParams.set('response_type', 'code');
-    url.searchParams.set('scope', 'openid email profile');
-    url.searchParams.set('state', state);
-    url.searchParams.set('code_challenge', challenge);
-    url.searchParams.set('code_challenge_method', 'S256');
-    void shell.openExternal(url.toString());
-  });
-
-  const timer = setTimeout(() => {
-    endExternalAuth();
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('withy:auth-result', { provider, idToken: null, error: 'timeout' });
-    }
-  }, AUTH_TIMEOUT_MS);
-
-  authListener = { server, timer };
-}
-
-ipcMain.on('withy:begin-external-auth', (_event, provider) => {
-  beginExternalAuth(provider === 'apple' ? 'apple' : 'google');
+onShell2('withy:titlebar', (owned, event) => {
+  const win = winOf(event);
+  if (!win || win === quick.window()) return;
+  if (owned) ownsTop.add(win);
+  else ownsTop.delete(win);
+  refreshFrame(win, !!owned);
 });
 
-ipcMain.on('withy:cancel-external-auth', () => endExternalAuth());
+onShell2('withy:set-theme', mode => {
+  if (!['light', 'dark', 'system'].includes(mode)) return;
+  settings.set('theme', mode);
+  nativeTheme.themeSource = mode;
+});
 
-app.on('will-quit', () => endExternalAuth());
+ipcMain.handle('withy:get-prefs', event => {
+  if (!fromApp(event)) return null;
+  noteShell2(event);
+  return prefs.read();
+});
 
-// ── auto update ────────────────────────────────────────────────────────────
+ipcMain.handle('withy:set-prefs', (event, patch) => {
+  if (!fromApp(event)) return null;
+  noteShell2(event);
+  const next = prefs.change(patch);
+  refreshMenus();
+  return next;
+});
 
-let updater = null;
+onShell2('withy:quick-ready', () => {});
+onShell2('withy:open-quick', () => openQuick());
+onShell2('withy:close-quick', () => quick.hide());
+onShell2('withy:resize-quick', height => quick.resize(Number(height) || 0));
 
-function initAutoUpdate() {
-  if (!app.isPackaged) return;
-  try {
-    const { autoUpdater } = require('electron-updater');
-    updater = autoUpdater;
-    updater.autoDownload = true;
-    updater.autoInstallOnAppQuit = true;
-    updater.on('update-downloaded', info => {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      mainWindow.webContents.send('withy:command', {
-        command: 'update-ready',
-        payload: { version: info?.version || '' },
-      });
-    });
-    // A private GitHub repo can't be polled without a token, and we are not
-    // shipping one inside the app. Log and move on — "업데이트 확인" in the
-    // menu opens the releases page, which always works.
-    updater.on('error', err => console.warn('[withy] update check failed:', err?.message || err));
-    // `.catch` and not `void` — checkForUpdates() rejects (not just emits
-    // 'error') when app-update.yml is missing or the repo is private, and an
-    // unhandled rejection is noise in every log we'd ever read.
-    updater.checkForUpdates().catch(err => {
-      console.warn('[withy] update check skipped:', err?.message || err);
-    });
-  } catch (err) {
-    console.warn('[withy] updater unavailable:', err?.message || err);
+onShell2('withy:data-changed', (_arg, event) => {
+  for (const win of [mainWindow, chatWindow, quick.window()]) {
+    if (alive(win) && win.webContents !== event.sender) win.webContents.send('withy:data-changed');
+  }
+});
+
+onAuthResult((result, focus) => {
+  const win = focus ? focusMain() : mainWindow;
+  if (alive(win)) win.webContents.send('withy:auth-result', result);
+});
+
+// ── 켜고 끄기 ──────────────────────────────────────────────────────────────
+
+/** 알림과 클립보드만 허용한다. 마이크 · 카메라 · 위치 같은 나머지는 모두 거절. */
+function lockPermissions() {
+  const allowed = new Set(['notifications', 'clipboard-read', 'clipboard-sanitized-write']);
+  session.defaultSession.setPermissionRequestHandler((wc, permission, done, details) => {
+    done(allowed.has(permission) && isInternalUrl(details.requestingUrl || wc.getURL()));
+  });
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => (
+    allowed.has(permission) && isInternalUrl(requestingOrigin)
+  ));
+}
+
+function registerProtocol() {
+  // 개발 실행(`electron .`)은 실행 파일이 Electron 이라 스크립트 경로까지 적어야 한다.
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
+  } else {
+    app.setAsDefaultProtocolClient(PROTOCOL);
   }
 }
 
-async function checkForUpdates() {
-  if (!app.isPackaged || !updater) {
-    void shell.openExternal(RELEASES_URL);
-    return;
-  }
-  try {
-    const result = await updater.checkForUpdates();
-    const version = result?.updateInfo?.version;
-    if (!version || version === app.getVersion()) {
-      await dialog.showMessageBox({
-        type: 'info',
-        message: '최신 버전을 쓰고 있어요',
-        detail: `현재 버전 ${app.getVersion()}`,
-        buttons: ['확인'],
-      });
+const linkIn = argv => argv.find(a => typeof a === 'string' && a.startsWith(`${PROTOCOL}://`));
+
+if (isWin && !process.windowsStore) app.setAppUserModelId(APP_ID); // 스토어 앱은 윈도우가 정한 이름을 쓴다
+
+// 앱은 하나만 켠다. 한 번 더 켜면 켜져 있던 창을 앞으로 가져온다.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  // 윈도우는 링크를 실행 인자로, 맥은 open-url 로 준다(준비되기 전에 올 수도 있다).
+  app.on('second-instance', (_event, argv) => {
+    const link = linkIn(argv);
+    if (link) openDeepLink(link);
+    else focusMain();
+  });
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    openDeepLink(url);
+  });
+  const coldLink = linkIn(process.argv);
+  if (coldLink) pendingPath = deepLinkToPath(coldLink);
+
+  app.whenReady().then(() => {
+    nativeTheme.themeSource = settings.get('theme');
+    origin = overrideUrl ? new URL(overrideUrl).origin : SERVERS[settings.get('server')] || SERVERS.prod;
+    app.setAboutPanelOptions({ applicationName: t('app'), copyright: '© 2026 Andrew Studio' });
+    lockPermissions();
+    if (!process.env.WITHY_SMOKE) registerProtocol();
+
+    createMainWindow();
+    refreshMenus();
+    prefs.startQuickKey(() => (shell2 ? quick.toggle() : addInMain()));
+    initAutoUpdate(version => {
+      updateReady = true;
+      refreshMenus();
+      if (rendererReady && alive(mainWindow)) {
+        mainWindow.webContents.send('withy:command', { command: 'update-ready', payload: { version } });
+      }
+    });
+
+    nativeTheme.on('updated', () => {
+      for (const win of [mainWindow, chatWindow]) refreshFrame(win, ownsTop.has(win));
+    });
+    app.on('activate', () => focusMain());
+
+    if (process.env.WITHY_SMOKE) {
+      require('./smoke').run({ dir: path.resolve(process.env.WITHY_SMOKE), main: () => mainWindow, quick, openQuick });
     }
-  } catch {
-    const { response } = await dialog.showMessageBox({
-      type: 'info',
-      message: '업데이트를 확인하지 못했어요',
-      detail: '릴리스 페이지에서 최신 버전을 내려받을 수 있어요.',
-      buttons: ['릴리스 열기', '닫기'],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (response === 0) void shell.openExternal(RELEASES_URL);
-  }
-}
+  });
 
-module.exports = { sendNavigate, sendCommand };
+  app.on('window-all-closed', () => quitIfEmpty());
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+    endExternalAuth();
+  });
+}
