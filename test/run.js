@@ -21,7 +21,8 @@ const cases = [
   ['new-web', `http://127.0.0.1:${PORT}/withy/home?full`, 'ko'],       // 위쪽을 직접 그리는 새 웹
   ['old-web', `http://127.0.0.1:${PORT}/withy/home?classic`, 'en'],    // 위쪽을 안 그리는 웹 → 끌기 띠
   ['live', undefined, 'ko'],                                           // 지금 운영 웹
-  ['offline', 'http://127.0.0.1:9/withy/home', 'ko'],                  // 서버에 못 닿을 때
+  ['dev-server', 'https://develop.andrew-studio.cloud/withy/home', 'ko'], // 메뉴에 '운영 서버로 돌아가기'
+  ['offline', 'http://127.0.0.1:4999/withy/home', 'ko'],               // 서버에 못 닿을 때
 ];
 
 const server = spawn(process.execPath, [path.join(__dirname, 'server.js'), String(PORT)], { stdio: 'inherit' });

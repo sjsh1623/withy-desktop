@@ -27,6 +27,7 @@ jobs:
         include:
           - { os: macos-latest, label: mac }
           - { os: windows-latest, label: windows-x64 }
+          - { os: windows-2022, label: windows-10 }     # 마이카가 없는 윈도우 — 단색 바탕
           - { os: windows-11-arm, label: windows-11 }   # 진짜 윈도우 11 — 마이카와 둥근 모서리
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -91,6 +92,7 @@ jobs:
             -c.appx.identityName=AndrewStudio.WithyCheck \
             -c.appx.publisher=CN=WithyCheck \
             "-c.appx.publisherDisplayName=Andrew Studio"
+      # Appx 명령은 옛 PowerShell(5.1)에만 있다. 이 셸은 한글을 깨뜨리므로 아래는 영어로만 적는다.
       - name: Register and open
         shell: powershell
         run: |
@@ -102,13 +104,13 @@ jobs:
           Get-Content "$pkg\AppxManifest.xml"
           Get-ChildItem $pkg -Filter *.pri | ForEach-Object { Write-Host "pri: $($_.Name) $($_.Length)" }
           & (Join-Path $kit.DirectoryName 'makepri.exe') dump /if "$pkg\resources.pri" /of "$env:RUNNER_TEMP\pri.xml" /o | Out-Null
-          Select-String -Path "$env:RUNNER_TEMP\pri.xml" -Pattern 'AppName|위디|>Withy<' | ForEach-Object { Write-Host $_.Line.Trim() }
+          Select-String -Path "$env:RUNNER_TEMP\pri.xml" -Pattern 'name="AppName"' -Context 0,12 | Out-String | Write-Host
           reg add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
           Add-AppxPackage -Register "$pkg\AppxManifest.xml"
           $app = Get-AppxPackage -Name AndrewStudio.WithyCheck
           Get-StartApps | Where-Object AppID -like 'AndrewStudio.WithyCheck*' | Format-List
 
-          # 스토어 앱은 명령줄 환경을 물려받지 않아서 사용자 환경 변수로 넣는다.
+          # A packaged app does not inherit this shell's environment, so set it for the user.
           $out = Join-Path $PWD 'smoke\store'
           New-Item -ItemType Directory -Force $out | Out-Null
           [Environment]::SetEnvironmentVariable('WITHY_SMOKE', $out, 'User')
@@ -118,10 +120,10 @@ jobs:
           Start-Process "shell:AppsFolder\$($app.PackageFamilyName)!Withy"
           for ($i = 0; $i -lt 120 -and -not (Test-Path "$out\result.json"); $i++) { Start-Sleep 1 }
           Start-Sleep 3
-          Get-Content "$out\result.json" -Encoding UTF8
           $r = Get-Content "$out\result.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-          if (-not $r.store) { throw 'process.windowsStore 가 켜지지 않았다' }
-          if ($r.checks.PSObject.Properties.Value | Where-Object { $_ -ne 'ok' }) { throw '점검에서 어긋난 게 있다' }
+          Write-Host "store=$($r.store) name=$((Get-StartApps | Where-Object AppID -like 'AndrewStudio.WithyCheck*').Name)"
+          if (-not $r.store) { throw 'process.windowsStore is false' }
+          if ($r.checks.PSObject.Properties.Value | Where-Object { $_ -ne 'ok' }) { throw 'a check failed, see result.json' }
       - uses: actions/upload-artifact@v7
         if: always()
         with:

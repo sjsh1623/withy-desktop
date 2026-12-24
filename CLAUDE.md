@@ -40,7 +40,7 @@
 
 명령(`withy:command`)은 `quick-add` `quick-add-schedule` `quick-add-todo` `command-palette` `toggle-sidebar` `update-ready`. 새로 만들면 세 곳을 같이 고친다: `menu.js` → `desktop.ts`의 `DesktopCommand` → `DesktopBridge.tsx`의 switch.
 
-웹에 알려 줄 것: 창 단추 자리는 CSS `env(titlebar-area-x)` · `env(titlebar-area-width)`로 읽는다. 맥은 왼쪽 100px, 윈도우는 오른쪽 138px쯤이고, 전체 화면에서는 비워 줄 필요가 없어진다.
+웹에 알려 줄 것: 창 단추 자리는 CSS `env(titlebar-area-x)` · `env(titlebar-area-width)`로 읽는다. 맥은 왼쪽 100px, 윈도우는 오른쪽 138px쯤이다. 맥 전체 화면에서는 창 단추가 사라지고 이 값도 없어져서, `env(titlebar-area-x, 0px)`로 쓰면 왼쪽을 저절로 붙인다.
 
 ## 규칙
 

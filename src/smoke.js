@@ -5,6 +5,7 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { hasTray } = require('./tray');
+const { t } = require('./strings');
 
 /**
  * 자동 점검. `WITHY_SMOKE=폴더` 로 켜면 창과 빠른 입력 창을 찍어 폴더에 남기고 스스로 끝낸다.
@@ -102,6 +103,16 @@ async function run_(ctx) {
       check('알림 허용', note === 'granted', note);
     }
 
+    const labels = Menu.getApplicationMenu().items.flatMap(i => i.submenu.items).map(i => i.label);
+    const onDev = out.url.includes('//develop.');
+    check('운영으로 돌아가기는 개발 서버에서만', labels.includes(t('backToProd')) === onDev, onDev);
+
+    // 예전 웹처럼 그린 시험 화면: 스크롤해도 끌기 띠 밑으로 들어가지 않는지.
+    if (/\?classic/.test(out.url)) {
+      const top = await js(win, `(scrollTo(0, 500), [document.getElementById('n'), document.getElementById('layer')].map(e => e.getBoundingClientRect().top))`);
+      check('띠에 깔리지 않는다', top.every(y => y === 38), top);
+    }
+
     // 시험 화면(test/)에서만: 약속 문서의 나머지를 하나씩 부른다.
     if (isApp && /\?full/.test(out.url)) {
       out.prefs = await js(win, 'withyDesktop.getPrefs()');
@@ -164,6 +175,13 @@ async function run_(ctx) {
       item('CommandOrControl+2').click();
       await until('메뉴를 누르면 다시 보임', () => win.isVisible());
       await until('가계부로', () => js(win, `paths.includes('/ledger')`));
+
+      item('CommandOrControl+Shift+C').click();
+      const chat = await until('채팅 창', () => BrowserWindow.getAllWindows().find(w => ['위디 채팅', 'Withy Chat'].includes(w.getTitle())));
+      await until('채팅 창이 보임', () => chat.isVisible());
+      out.chat = chat.getBounds();
+      await shoot('chat', chat);
+      chat.close();
 
       win.setFullScreen(true);
       await wait(2500);

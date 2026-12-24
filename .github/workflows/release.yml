@@ -112,6 +112,11 @@ jobs:
             spctl --assess --type execute --verbose=2 "$app"
           done
 
+      # 서명이 되었다고 앱이 켜지는 건 아니다. 서명한 앱을 실제로 켜 본다.
+      - name: Open the signed app (macOS)
+        if: runner.os == 'macOS'
+        run: node test/run.js release/mac-arm64/Withy.app/Contents/MacOS/Withy
+
       - name: Build (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -153,6 +158,14 @@ jobs:
             release/*.exe
             release/*.blockmap
             release/latest*.yml
+
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'macOS'
+        with:
+          name: smoke-mac-signed
+          retention-days: 14
+          if-no-files-found: ignore
+          path: smoke
 
       # 스토어판은 서명이 없어서 내려받아도 설치되지 않는다. 릴리스에 올리지 않고 따로 둔다.
       - uses: actions/upload-artifact@v7

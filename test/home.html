@@ -40,7 +40,19 @@
     document.getElementById('n').className = mac ? 'mac' : '';
     document.getElementById('m').className = mac ? '' : 'win';
     document.getElementById('brand').textContent = mac ? '' : '위디';
-    if (!/[?&]classic/.test(location.search)) d.titlebar(true);
+    if (!/[?&]classic/.test(location.search)) {
+      d.titlebar(true);
+    } else {
+      // 예전 웹처럼 style 속성으로 붙인다: 화면에 붙는 사이드바, 꽉 덮는 판, 긴 본문.
+      var side = document.getElementById('n');
+      side.style.position = 'sticky'; side.style.top = '0px'; side.style.height = '100vh';
+      var layer = document.createElement('div');
+      layer.id = 'layer';
+      layer.style.position = 'fixed'; layer.style.inset = '0px'; layer.style.pointerEvents = 'none';
+      document.body.appendChild(layer);
+      document.querySelector('.app').style.height = 'auto';
+      document.getElementById('m').style.minHeight = '2000px';
+    }
     d.onDataChanged(function () { window.changed += 1; document.getElementById('log').textContent = '다른 창에서 저장했어요.'; });
     d.onCommand(function (m) { window.commands.push(m.command); });
     d.onNavigate(function (p) { window.paths.push(p); });
