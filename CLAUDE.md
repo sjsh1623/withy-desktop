@@ -28,6 +28,7 @@
 | `getPrefs()` · `setPrefs(patch)` | `{ openAtLogin, tray, quickKey, quickKeyOk }` |
 | `openQuick()` · `closeQuick()` · `resizeQuick(h)` · `onQuickShown(cb)` | 빠른 입력 창(`/withy/quick`, 600×220, 높이 120~480) |
 | `dataChanged()` · `onDataChanged(cb)` | 한 창에서 저장한 걸 다른 창에 알린다 |
+| `openNotificationSettings()` | 맥 · 윈도우 설정의 위디 알림 화면을 연다 |
 
 웹이 셸 2 이름을 한 번이라도 불러야 껍데기는 "빠른 입력 화면이 있는 웹"으로 본다(`main.js: noteShell2`). 그 전에는 단축키를 눌러도 큰 창에서 `quick-add`를 연다 — 예전 웹은 `/quick`을 몰라서 작은 창에 소개 화면이 뜬다.
 

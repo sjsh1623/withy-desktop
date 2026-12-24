@@ -366,6 +366,9 @@ on('withy:badge', count => {
 
 on('withy:open-external', url => { if (typeof url === 'string') openOutside(url); });
 on('withy:open-chat-window', () => openChatWindow());
+onShell2('withy:open-notification-settings', () => {
+  void shell.openExternal(isMac ? `x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=${APP_ID}` : 'ms-settings:notifications');
+});
 on('withy:begin-external-auth', provider => beginExternalAuth(provider === 'apple' ? 'apple' : 'google'));
 on('withy:cancel-external-auth', () => endExternalAuth());
 

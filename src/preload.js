@@ -192,4 +192,9 @@ contextBridge.exposeInMainWorld('withyDesktop', {
   onDataChanged(handler) {
     return subscribe('withy:data-changed', handler);
   },
+
+  /** 컴퓨터 설정의 위디 알림 화면을 연다. 맥은 허용 창을 놓치면 거부로 굳어서 앱 안에서는 다시 물을 수 없다. */
+  openNotificationSettings() {
+    ipcRenderer.send('withy:open-notification-settings');
+  },
 });
