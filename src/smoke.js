@@ -220,20 +220,17 @@ async function run_(ctx) {
       await wait(300);
       check('큰 창은 스스로 못 닫는다', win.isVisible());
 
-      // 화면이 잠긴 맥에서는 어느 창도 앞에 오지 않는다. 러너에서는 꼭 본다.
-      chat.focus();
-      app.focus({ steal: true });
-      const canFocus = await until('채팅 창을 봄', () => chat.isFocused(), 5000).catch(err => { if (process.env.CI) throw err; });
-      out.focusChecked = !!canFocus;
-      if (canFocus && Notification.isSupported()) {
+      // 잠긴 맥이나 다른 창이 앞을 차지한 러너에서는 초점을 못 받는다. 어느 창을 보고 있는지는 정해 주고 판단만 본다.
+      const lookAt = seen => { for (const w of [win, chat, moa]) w.isFocused = () => w === seen; };
+      if (Notification.isSupported()) {
         const seen = () => out.notification.length;
         const say = (body, extra) => js(win, `withyDesktop.notify({ title: '민준', body: ${JSON.stringify(body)}, routePath: '/chat'${extra} })`);
+        lookAt(chat);
         let n = seen();
         await say('보고 있을 때', `, window: 'chat'`);
         await wait(1500);
         check('그 대화를 보고 있으면 안 띄운다', seen() === n, out.notification);
-        win.focus();
-        await until('큰 창을 봄', () => win.isFocused());
+        lookAt(win);
         n = seen();
         await say('일정', '');
         await wait(1500);
@@ -241,8 +238,9 @@ async function run_(ctx) {
         await say('가계부를 볼 때', `, window: 'chat'`);
         await wait(2000);
         // 러너가 알림을 거부해도 '띄우려 했다'는 기록(show · failed)은 남는다.
-        check('가계부를 보고 있으면 채팅을 알린다', process.platform !== 'darwin' || seen() > n, out.notification);
+        check('가계부를 보고 있으면 채팅을 알린다', seen() > n, out.notification);
       }
+      for (const w of [win, chat, moa]) delete w.isFocused;
       await js(moa, 'withyDesktop.closeWindow()');
       await until('Moa 창이 닫힘', () => moa.isDestroyed());
       chat.close();
