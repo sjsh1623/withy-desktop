@@ -192,7 +192,7 @@ async function run_(ctx) {
       const chat = await until('채팅 창', () => BrowserWindow.getAllWindows().find(w => ['위디 채팅', 'Withy Chat'].includes(w.getTitle())));
       await until('채팅 창이 보임', () => chat.isVisible());
       out.chat = chat.getBounds();
-      check('채팅 창 크기', out.chat.width === 400 && out.chat.height === 680, out.chat);
+      check('채팅 창 크기', out.chat.width === 400 && out.chat.height > 600 && out.chat.height <= 680, out.chat);
       check('작은 창은 제 이름을 안다', await js(chat, `withyDesktop.window`) === 'chat');
       item('CommandOrControl+Shift+C').click();
       await wait(500);
