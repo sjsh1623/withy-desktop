@@ -56,6 +56,7 @@
     d.onDataChanged(function () { window.changed += 1; document.getElementById('log').textContent = '다른 창에서 저장했어요.'; });
     d.onCommand(function (m) { window.commands.push(m.command); });
     d.onNavigate(function (p) { window.paths.push(p); });
+    if (d.onWindowsOpen) d.onWindowsOpen(function (o) { window.open = o; });
     d.ready();
   }
 </script>

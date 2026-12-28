@@ -95,7 +95,7 @@ async function run_(ctx) {
 
     const isApp = out.url.startsWith('http');
     if (isApp) {
-      check('셸 2', out.page.shell === 2, out.page.shell);
+      check('셸 3', out.page.shell === 3, out.page.shell);
       check('웹에서 노드를 못 쓴다', out.page.node === 'undefinedundefined', out.page.node);
       const media = await js(win, `navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'granted', e => e.name) : 'none'`);
       check('마이크 거절', media !== 'granted', media);
@@ -192,8 +192,61 @@ async function run_(ctx) {
       const chat = await until('채팅 창', () => BrowserWindow.getAllWindows().find(w => ['위디 채팅', 'Withy Chat'].includes(w.getTitle())));
       await until('채팅 창이 보임', () => chat.isVisible());
       out.chat = chat.getBounds();
+      check('채팅 창 크기', out.chat.width === 400 && out.chat.height === 680, out.chat);
+      check('작은 창은 제 이름을 안다', await js(chat, `withyDesktop.window`) === 'chat');
+      item('CommandOrControl+Shift+C').click();
+      await wait(500);
+      const named = titles => BrowserWindow.getAllWindows().filter(w => titles.includes(w.getTitle()));
+      check('채팅 창은 하나뿐', named(['위디 채팅', 'Withy Chat']).length === 1);
+      check('핀을 누르면 늘 위에', await js(chat, 'withyDesktop.onTop(true)') && chat.isAlwaysOnTop());
+      await until('큰 창이 채팅 창을 앎', () => js(win, 'window.open && window.open.chat === true'));
+
+      // Moa는 웹이 띄울 수 있다고 알린 사람에게만 메뉴가 생긴다.
+      check('Moa 메뉴는 아직 없다', !item('CommandOrControl+Shift+M'));
+      await js(win, 'withyDesktop.setCanOpen({ chat: true, moa: true })');
+      await until('Moa 메뉴', () => item('CommandOrControl+Shift+M'));
+      item('CommandOrControl+Shift+M').click();
+      const moa = await until('Moa 창', () => named(['Moa'])[0]);
+      await until('Moa 창이 보임', () => moa.isVisible());
+      const [a, b] = [chat.getBounds(), moa.getBounds()];
+      check('두 창이 겹치지 않는다', b.x + b.width <= a.x, { chat: a, moa: b });
+      check('Moa 창은 따로 정한다', !moa.isAlwaysOnTop());
       await shoot('chat', chat);
+      await until('Moa 웹을 다 엶', () => !moa.webContents.isLoading());
+      await js(moa, `withyDesktop.openInMain('/ledger/tx/7')`);
+      await until('기록은 큰 창에서', () => js(win, `paths.includes('/ledger/tx/7')`));
+      check('작은 창은 그대로', !moa.isDestroyed());
+      await js(win, 'withyDesktop.closeWindow()');
+      await wait(300);
+      check('큰 창은 스스로 못 닫는다', win.isVisible());
+
+      // 화면이 잠긴 맥에서는 어느 창도 앞에 오지 않는다. 러너에서는 꼭 본다.
+      chat.focus();
+      app.focus({ steal: true });
+      const canFocus = await until('채팅 창을 봄', () => chat.isFocused(), 5000).catch(err => { if (process.env.CI) throw err; });
+      out.focusChecked = !!canFocus;
+      if (canFocus && Notification.isSupported()) {
+        const seen = () => out.notification.length;
+        const say = (body, extra) => js(win, `withyDesktop.notify({ title: '민준', body: ${JSON.stringify(body)}, routePath: '/chat'${extra} })`);
+        let n = seen();
+        await say('보고 있을 때', `, window: 'chat'`);
+        await wait(1500);
+        check('그 대화를 보고 있으면 안 띄운다', seen() === n, out.notification);
+        win.focus();
+        await until('큰 창을 봄', () => win.isFocused());
+        n = seen();
+        await say('일정', '');
+        await wait(1500);
+        check('다른 알림은 위디를 보고 있으면 안 띄운다', seen() === n, out.notification);
+        await say('가계부를 볼 때', `, window: 'chat'`);
+        await wait(2000);
+        // 러너가 알림을 거부해도 '띄우려 했다'는 기록(show · failed)은 남는다.
+        check('가계부를 보고 있으면 채팅을 알린다', process.platform !== 'darwin' || seen() > n, out.notification);
+      }
+      await js(moa, 'withyDesktop.closeWindow()');
+      await until('Moa 창이 닫힘', () => moa.isDestroyed());
       chat.close();
+      await until('큰 창이 닫힌 걸 앎', () => js(win, 'window.open.chat === false && window.open.moa === false'));
 
       win.setFullScreen(true);
       await wait(2500);

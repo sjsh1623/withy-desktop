@@ -14,7 +14,7 @@ let tray = null;
 
 /**
  * @param {boolean} on
- * @param {{ open(): void, quick(): void, quit(): void, backToProd?: () => void, installUpdate?: () => void }} act
+ * @param {{ open(): void, quick(): void, popup(kind: string): void, canOpen: { chat: boolean, moa: boolean }, quit(): void, backToProd?: () => void, installUpdate?: () => void }} act
  */
 function syncTray(on, act) {
   if (!on) {
@@ -30,6 +30,8 @@ function syncTray(on, act) {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: t('trayOpen'), click: act.open },
     { label: t('quickEntry'), click: act.quick },
+    ...(act.canOpen.chat ? [{ label: t('trayChat'), click: () => act.popup('chat') }] : []),
+    ...(act.canOpen.moa ? [{ label: t('trayMoa'), click: () => act.popup('moa') }] : []),
     ...(act.backToProd ? [{ type: 'separator' }, { label: t('backToProd'), click: act.backToProd }] : []),
     { type: 'separator' },
     ...(act.installUpdate ? [{ label: t('trayUpdate'), click: act.installUpdate }] : []),

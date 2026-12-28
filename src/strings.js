@@ -6,6 +6,7 @@ const { app } = require('electron');
 const KO = {
   app: '위디',
   chatWindow: '위디 채팅',
+  moaWindow: 'Moa',
 
   about: '위디 정보',
   settings: '설정…',
@@ -55,6 +56,7 @@ const KO = {
   minimize: '최소화',
   zoom: '확대/축소',
   chatInWindow: '채팅을 새 창으로',
+  moaInWindow: 'Moa를 새 창으로',
   front: '모두 앞으로 가져오기',
 
   help: '도움말',
@@ -65,6 +67,8 @@ const KO = {
   backToProd: '운영 서버로 돌아가기',
 
   trayOpen: '위디 열기',
+  trayChat: '채팅 열기',
+  trayMoa: 'Moa 열기',
   trayQuit: '끝내기',
   trayUpdate: '새 버전으로 다시 열기',
   trayHintTitle: '작업 표시줄 오른쪽에 있어요',
@@ -91,6 +95,7 @@ const KO = {
 const EN = {
   app: 'Withy',
   chatWindow: 'Withy Chat',
+  moaWindow: 'Moa',
 
   about: 'About Withy',
   settings: 'Settings…',
@@ -140,6 +145,7 @@ const EN = {
   minimize: 'Minimize',
   zoom: 'Zoom',
   chatInWindow: 'Open Chat in New Window',
+  moaInWindow: 'Open Moa in New Window',
   front: 'Bring All to Front',
 
   help: 'Help',
@@ -150,6 +156,8 @@ const EN = {
   backToProd: 'Back to Production Server',
 
   trayOpen: 'Open Withy',
+  trayChat: 'Open Chat',
+  trayMoa: 'Open Moa',
   trayQuit: 'Quit',
   trayUpdate: 'Restart to Update',
   trayHintTitle: 'Withy is still running',

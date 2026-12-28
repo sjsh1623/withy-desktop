@@ -11,7 +11,7 @@ const isMac = process.platform === 'darwin';
  * 항목은 화면을 옮기거나(`nav`) 웹이 받는 명령을 보낸다(`cmd`). 눌러도 아무 일이 없는 항목은 두지 않는다.
  * 윈도우는 메뉴 막대가 보이지 않지만 단축키는 이 메뉴가 받는다.
  */
-function buildMenu({ sendNavigate, sendCommand, openChatWindow, openQuick, checkForUpdates, backToProd }) {
+function buildMenu({ sendNavigate, sendCommand, openPopup, canOpen, openQuick, checkForUpdates, backToProd }) {
   const nav = (label, routePath, accelerator) => ({ label, accelerator, click: () => sendNavigate(routePath) });
   const cmd = (label, command, accelerator) => ({ label, accelerator, click: () => sendCommand(command) });
   const link = (label, url) => ({ label, click: () => void shell.openExternal(url) });
@@ -105,7 +105,8 @@ function buildMenu({ sendNavigate, sendCommand, openChatWindow, openQuick, check
       { role: 'minimize', label: t('minimize') },
       { role: 'zoom', label: t('zoom') },
       line,
-      { label: t('chatInWindow'), accelerator: 'CommandOrControl+Shift+C', click: () => openChatWindow() },
+      ...(canOpen.chat ? [{ label: t('chatInWindow'), accelerator: 'CommandOrControl+Shift+C', click: () => openPopup('chat') }] : []),
+      ...(canOpen.moa ? [{ label: t('moaInWindow'), accelerator: 'CommandOrControl+Shift+M', click: () => openPopup('moa') }] : []),
       ...(isMac ? [line, { role: 'front', label: t('front') }] : []),
     ],
   });

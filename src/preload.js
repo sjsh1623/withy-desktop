@@ -28,7 +28,8 @@ function subscribe(channel, handler) {
 // 높이를 꽉 채우는 것은 그 속성 글자로 골라 같이 내린다.
 
 const STRIP = 38; // frame.js 의 STRIP 과 같아야 한다
-const hasStrip = !process.argv.includes('--withy-window=quick') && process.platform !== 'linux';
+const windowKind = (process.argv.find(a => a.startsWith('--withy-window=')) || '').split('=')[1] || 'main';
+const hasStrip = windowKind !== 'quick' && process.platform !== 'linux';
 let owned = false;
 let buttonsGone = false; // 전체 화면이면 창 단추가 없으니 띠도 치운다
 
@@ -81,8 +82,10 @@ contextBridge.exposeInMainWorld('withyDesktop', {
   /** 늘 true — 이 값이 있으면 웹은 데스크탑 앱 안이라고 안다. */
   isDesktopApp: true,
 
-  /** 껍데기 판 번호. 2 이상이면 아래 '셸 2'가 있다. */
-  shell: 2,
+  /** 껍데기 판 번호. 2 이상이면 아래 '셸 2', 3 이상이면 '셸 3'이 있다. */
+  shell: 3,
+  /** 이 창이 무엇인지: 'main' | 'quick' | 'chat' | 'moa' */
+  window: windowKind,
   platform: process.platform,
 
   /** 웹 → 껍데기: 라우터가 살아났으니 밀린 링크를 보내 달라. */
@@ -100,13 +103,17 @@ contextBridge.exposeInMainWorld('withyDesktop', {
     return subscribe('withy:command', handler);
   },
 
-  /** 컴퓨터 알림. `routePath` 는 눌렀을 때 갈 화면. 위디 창이 앞에 있으면 띄우지 않는다. */
+  /**
+   * 컴퓨터 알림. `routePath` 는 눌렀을 때 갈 화면. 위디 창이 앞에 있으면 띄우지 않는다.
+   * `window: 'chat' | 'moa'` 를 주면 누를 때 그 작은 창이 뜨고, 그 대화를 보고 있을 때만 띄우지 않는다.
+   */
   notify(payload) {
     ipcRenderer.send('withy:notify', {
       title: payload?.title ?? '',
       body: payload?.body ?? '',
       routePath: payload?.routePath ?? null,
       silent: !!payload?.silent,
+      window: payload?.window ?? null,
     });
   },
 
@@ -196,5 +203,32 @@ contextBridge.exposeInMainWorld('withyDesktop', {
   /** 컴퓨터 설정의 위디 알림 화면을 연다. 맥은 허용 창을 놓치면 거부로 굳어서 앱 안에서는 다시 물을 수 없다. */
   openNotificationSettings() {
     ipcRenderer.send('withy:open-notification-settings');
+  },
+
+  // ── 셸 3 — 채팅 · Moa 작은 창 ──
+
+  /** 'chat' | 'moa'. 이미 떠 있으면 앞으로 가져온다. */
+  openWindow(kind) {
+    ipcRenderer.send('withy:open-window', String(kind));
+  },
+  /** 작은 창이 스스로 닫는다. 큰 창에서는 아무 일도 없다. */
+  closeWindow() {
+    ipcRenderer.send('withy:close-window');
+  },
+  /** 작은 창에 띄우지 않는 화면을 큰 창에서 연다. */
+  openInMain(routePath) {
+    ipcRenderer.send('withy:open-in-main', String(routePath));
+  },
+  /** 큰 창이 알린다: 지금 이 사람이 띄울 수 있는 창 `{ chat, moa }`. 메뉴가 따라 바뀐다. */
+  setCanOpen(next) {
+    ipcRenderer.send('withy:can-open', { chat: !!next?.chat, moa: !!next?.moa });
+  },
+  /** 떠 있는 작은 창 `{ chat, moa }`. 큰 창에만 온다. */
+  onWindowsOpen(handler) {
+    return subscribe('withy:windows-open', handler);
+  },
+  /** 이 창을 늘 맨 위에 둘지. 값을 안 주면 지금 값만 알려 준다. */
+  onTop(next) {
+    return ipcRenderer.invoke('withy:on-top', next);
   },
 });

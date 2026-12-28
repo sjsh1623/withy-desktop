@@ -30,14 +30,26 @@
 | `dataChanged()` · `onDataChanged(cb)` | 한 창에서 저장한 걸 다른 창에 알린다 |
 | `openNotificationSettings()` | 맥 · 윈도우 설정의 위디 알림 화면을 연다 |
 
+`shell`이 3 이상이면(1.2.0~) 채팅 · Moa 작은 창을 다룬다.
+
+| 이름 | 하는 일 |
+|---|---|
+| `window` | 이 창이 무엇인지: `'main' \| 'quick' \| 'chat' \| 'moa'` |
+| `openWindow(kind)` · `closeWindow()` | 작은 창 띄우기(이미 떠 있으면 앞으로) · 작은 창이 스스로 닫기 |
+| `openInMain(path)` | 작은 창에 띄우지 않는 화면을 큰 창에서 연다 |
+| `setCanOpen({ chat, moa })` | 큰 창이 알린다: 이 사람이 띄울 수 있는 창. 메뉴와 아이콘 메뉴가 따라 바뀐다. 안 알리면 채팅만 |
+| `onWindowsOpen(cb)` | 지금 떠 있는 작은 창 `{ chat, moa }`. 큰 창에만 온다 |
+| `onTop(next?)` | 이 창을 늘 맨 위에. 값을 안 주면 지금 값만. 창마다 기억한다 |
+| `notify({ …, window: 'chat' })` | 누르면 그 작은 창이 뜨고, 그 대화를 보고 있을 때만 알리지 않는다 |
+
 웹이 셸 2 이름을 한 번이라도 불러야 껍데기는 "빠른 입력 화면이 있는 웹"으로 본다(`main.js: noteShell2`). 그 전에는 단축키를 눌러도 큰 창에서 `quick-add`를 연다 — 예전 웹은 `/quick`을 몰라서 작은 창에 소개 화면이 뜬다.
 
 메시지:
 
 | 방향 | 채널 |
 |---|---|
-| 웹 → 껍데기 | `ready` `notify` `badge` `open-external` `open-chat-window` `begin-external-auth` `cancel-external-auth` `info` `titlebar` `set-theme` `get-prefs` `set-prefs` `open-quick` `close-quick` `resize-quick` `quick-ready` `data-changed` (앞에 `withy:`) |
-| 껍데기 → 웹 | `navigate` `command` `auth-result` `quick-shown` `data-changed` (앞에 `withy:`) |
+| 웹 → 껍데기 | `ready` `notify` `badge` `open-external` `open-chat-window` `begin-external-auth` `cancel-external-auth` `info` `titlebar` `set-theme` `get-prefs` `set-prefs` `open-quick` `close-quick` `resize-quick` `quick-ready` `data-changed` `open-window` `close-window` `open-in-main` `can-open` `on-top` (앞에 `withy:`) |
+| 껍데기 → 웹 | `navigate` `command` `auth-result` `quick-shown` `data-changed` `windows-open` (앞에 `withy:`) |
 
 명령(`withy:command`)은 `quick-add` `quick-add-schedule` `quick-add-todo` `command-palette` `toggle-sidebar` `update-ready`. 새로 만들면 세 곳을 같이 고친다: `menu.js` → `desktop.ts`의 `DesktopCommand` → `DesktopBridge.tsx`의 switch.
 

@@ -1,7 +1,7 @@
 'use strict';
 
 const {
-  app, BrowserWindow, ipcMain, shell, Notification, nativeImage, nativeTheme, session, globalShortcut,
+  app, BrowserWindow, ipcMain, shell, Notification, nativeImage, nativeTheme, screen, session, globalShortcut,
 } = require('electron');
 const path = require('node:path');
 
@@ -32,8 +32,14 @@ const asset = name => path.join(__dirname, 'assets', name);
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
-/** @type {BrowserWindow | null} */
-let chatWindow = null;
+/** 작은 대화창 — 종류마다 하나. @type {Record<string, BrowserWindow | null>} */
+const popups = { chat: null, moa: null };
+const POPUPS = {
+  chat: { path: '/chat', title: 'chatWindow', pin: 'pinChat' },
+  moa: { path: '/agent', title: 'moaWindow', pin: 'pinMoa' },
+};
+// 지금 로그인한 사람이 띄울 수 있는 창. 웹이 알려 준다(예전 웹은 채팅만 안다).
+let canOpen = { chat: true, moa: false };
 
 let origin = SERVERS.prod;     // 지금 보고 있는 서버
 let rendererReady = false;     // 큰 창의 웹이 메시지를 받을 수 있는지
@@ -44,6 +50,8 @@ let updateReady = false;
 let quitting = false;
 
 const alive = win => !!win && !win.isDestroyed();
+const kindOf = win => Object.keys(popups).find(k => popups[k] === win) || null;
+const openPopups = () => Object.values(popups).filter(alive);
 const urlFor = routePath => new URL(`/withy${routePath.startsWith('/') ? '' : '/'}${routePath}`, origin).toString();
 
 // ── 창 ─────────────────────────────────────────────────────────────────────
@@ -51,8 +59,9 @@ const urlFor = routePath => new URL(`/withy${routePath.startsWith('/') ? '' : '/
 /** 웹이 위쪽을 직접 그리는 창들. */
 const ownsTop = new WeakSet();
 
-function openWindow(key, size, title, url) {
+function openWindow(key, size, title, url, place) {
   const { __maximized, ...bounds } = windowState.restore(key, size);
+  if (place && bounds.x === undefined) Object.assign(bounds, place(bounds));
   const win = new BrowserWindow({
     ...bounds,
     show: false,
@@ -65,6 +74,7 @@ function openWindow(key, size, title, url) {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
+      additionalArguments: [`--withy-window=${key}`],
     },
   });
   windowState.track(key, win);
@@ -114,20 +124,50 @@ function createMainWindow(url = overrideUrl || urlFor('/home')) {
   return win;
 }
 
-/** 채팅을 따로 띄운 창(⇧⌘C). 로그인은 같이 쓴다. */
-function openChatWindow() {
-  if (alive(chatWindow)) {
-    chatWindow.show();
-    chatWindow.focus();
+/**
+ * 채팅 · Moa를 작은 대화창으로 띄운다(⇧⌘C · ⇧⌘M). 종류마다 하나뿐이라 이미 떠 있으면 앞으로 가져온다.
+ * 로그인은 같이 쓴다. 자리 · 크기 · 맨 위에 두기는 창마다 따로 기억한다.
+ */
+function openPopup(kind) {
+  const spec = POPUPS[kind];
+  if (!spec) return;
+  const open = popups[kind];
+  if (alive(open)) {
+    if (open.isMinimized()) open.restore();
+    open.show();
+    open.focus();
     return;
   }
-  chatWindow = openWindow('chat', { width: 460, height: 760, minWidth: 380, minHeight: 480 }, t('chatWindow'), urlFor('/chat'));
-  chatWindow.on('closed', () => { chatWindow = null; quitIfEmpty(); });
+  const win = openWindow(kind, { width: 400, height: 680, minWidth: 340, minHeight: 460 }, t(spec.title), urlFor(spec.path), beside(kind));
+  popups[kind] = win;
+  pin(win, settings.get(spec.pin));
+  win.on('closed', () => { popups[kind] = null; tellOpen(); quitIfEmpty(); });
+  tellOpen();
+}
+
+/** 처음 띄울 때는 화면 오른쪽 아래에. 둘이 겹치지 않게 Moa는 채팅 왼쪽이다. */
+const beside = kind => ({ width, height }) => {
+  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const step = width + 20;
+  return {
+    x: Math.max(workArea.x, workArea.x + workArea.width - step - (kind === 'moa' ? step : 0)),
+    y: Math.max(workArea.y, workArea.y + workArea.height - height - 24),
+  };
+};
+
+function pin(win, on) {
+  win.setAlwaysOnTop(!!on, 'floating');
+}
+
+/** 어느 창이 떠 있는지 큰 창에 알린다 — 왼쪽 메뉴를 누르면 그 창을 앞으로 가져온다. */
+function tellOpen() {
+  if (!alive(mainWindow)) return;
+  mainWindow.webContents.send('withy:windows-open', { chat: alive(popups.chat), moa: alive(popups.moa) });
 }
 
 /** 윈도우에서 아이콘을 껐으면 마지막 창을 닫을 때 끝낸다. 숨겨 둔 빠른 입력 창은 세지 않는다. */
 function quitIfEmpty() {
-  if (!isMac && !settings.get('tray') && !alive(mainWindow) && !alive(chatWindow)) app.quit();
+  if (!isMac && !settings.get('tray') && !alive(mainWindow) && !openPopups().length) app.quit();
 }
 
 /** 창마다 똑같이 지키는 것: 바깥 주소는 기본 브라우저로, 못 열면 다시 시도 화면으로. */
@@ -154,7 +194,8 @@ function wireWindow(win) {
         },
       };
     }
-    if (isInternalUrl(url)) load(win === quick.window() ? focusMain() : win, url);
+    // 작은 창은 정해진 화면만 띄운다. 나머지는 큰 창에서.
+    if (isInternalUrl(url)) load(win === quick.window() || kindOf(win) ? focusMain() : win, url);
     else openOutside(url);
     return { action: 'deny' };
   });
@@ -228,7 +269,8 @@ function noteServer(url) {
   const server = serverOf(url);
   if (server && !overrideUrl) settings.set('server', server);
   quick.reset();
-  if (alive(chatWindow)) load(chatWindow, urlFor('/chat'));
+  canOpen = { chat: true, moa: false };
+  for (const kind of Object.keys(popups)) if (alive(popups[kind])) load(popups[kind], urlFor(POPUPS[kind].path));
   refreshMenus();
 }
 
@@ -285,10 +327,12 @@ function noteShell2(event) {
 
 function refreshMenus() {
   const toProd = origin === SERVERS.dev ? backToProd : undefined;
-  buildMenu({ sendNavigate, sendCommand, openChatWindow, openQuick, checkForUpdates, backToProd: toProd });
+  buildMenu({ sendNavigate, sendCommand, openPopup, canOpen, openQuick, checkForUpdates, backToProd: toProd });
   syncTray(settings.get('tray'), {
     open: () => void focusMain(),
     quick: openQuick,
+    popup: openPopup,
+    canOpen,
     quit: () => app.quit(),
     backToProd: toProd,
     installUpdate: updateReady ? () => { quitting = true; installUpdate(); } : undefined,
@@ -337,22 +381,42 @@ on('withy:notify', (payload, event) => {
   const title = String(payload?.title || '');
   const body = String(payload?.body || '');
   if (!title && !body) return;
-  // 위디를 보고 있으면 화면이 이미 알려 준다.
-  if ([mainWindow, chatWindow].some(w => alive(w) && w.isFocused())) return;
+  const routePath = payload.routePath ? String(payload.routePath) : null;
+  const kind = POPUPS[payload.window] ? payload.window : null;
+  if (watching(kind)) return;
   // 창이 둘 열려 있으면 같은 알림을 둘 다 부탁한다.
   const key = `${title}\n${body}`;
   const from = event.sender.id;
   const now = Date.now();
   if (key === lastNotice.key && from !== lastNotice.from && now - lastNotice.at < 5000) return;
   lastNotice = { key, from, at: now };
-  const routePath = payload.routePath ? String(payload.routePath) : null;
   notify({
     title: title || t('app'),
     body,
     silent: !!payload.silent,
-    onClick: () => (routePath ? sendNavigate(routePath) : focusMain()),
+    onClick: () => {
+      if (kind) openPopup(kind);
+      else if (routePath) sendNavigate(routePath);
+      else focusMain();
+    },
   });
 });
+
+/**
+ * 이미 보고 있으면 알리지 않는다. 대화 알림은 그 대화를 보고 있을 때만 — 가계부를 보고 있으면 온 줄 모른다.
+ * 어느 대화인지 말하지 않은 알림(일정 · 예전 웹)은 위디 창을 하나라도 보고 있으면 띄우지 않는다.
+ */
+function watching(kind) {
+  const focused = [mainWindow, ...openPopups()].find(w => alive(w) && w.isFocused());
+  if (!focused) return false;
+  if (!kind || kindOf(focused) === kind) return true;
+  if (focused !== mainWindow) return false;
+  try {
+    return new URL(focused.webContents.getURL()).pathname.replace(/\/$/, '').endsWith(`/withy${POPUPS[kind].path}`);
+  } catch {
+    return false;
+  }
+}
 
 on('withy:badge', count => {
   const n = Math.max(0, Number(count) || 0);
@@ -365,7 +429,19 @@ on('withy:badge', count => {
 });
 
 on('withy:open-external', url => { if (typeof url === 'string') openOutside(url); });
-on('withy:open-chat-window', () => openChatWindow());
+on('withy:open-chat-window', () => openPopup('chat'));
+onShell2('withy:open-window', kind => openPopup(kind));
+onShell2('withy:close-window', (_arg, event) => { const win = winOf(event); if (kindOf(win)) win.close(); });
+onShell2('withy:open-in-main', routePath => { if (typeof routePath === 'string' && routePath.startsWith('/')) sendNavigate(routePath); });
+onShell2('withy:can-open', (next, event) => {
+  if (winOf(event) !== mainWindow) return;
+  tellOpen();
+  const chat = !!next?.chat;
+  const moa = !!next?.moa;
+  if (chat === canOpen.chat && moa === canOpen.moa) return;
+  canOpen = { chat, moa };
+  refreshMenus();
+});
 onShell2('withy:open-notification-settings', () => {
   void shell.openExternal(isMac ? `x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=${APP_ID}` : 'ms-settings:notifications');
 });
@@ -394,6 +470,16 @@ onShell2('withy:set-theme', mode => {
   nativeTheme.themeSource = mode;
 });
 
+ipcMain.handle('withy:on-top', (event, next) => {
+  const kind = fromApp(event) ? kindOf(winOf(event)) : null;
+  if (!kind) return false;
+  if (typeof next === 'boolean') {
+    settings.set(POPUPS[kind].pin, next);
+    pin(popups[kind], next);
+  }
+  return popups[kind].isAlwaysOnTop();
+});
+
 ipcMain.handle('withy:get-prefs', event => {
   if (!fromApp(event)) return null;
   noteShell2(event);
@@ -414,7 +500,7 @@ onShell2('withy:close-quick', () => quick.hide());
 onShell2('withy:resize-quick', height => quick.resize(Number(height) || 0));
 
 onShell2('withy:data-changed', (_arg, event) => {
-  for (const win of [mainWindow, chatWindow, quick.window()]) {
+  for (const win of [mainWindow, ...openPopups(), quick.window()]) {
     if (alive(win) && win.webContents !== event.sender) win.webContents.send('withy:data-changed');
   }
 });
@@ -487,7 +573,7 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     nativeTheme.on('updated', () => {
-      for (const win of [mainWindow, chatWindow]) refreshFrame(win, ownsTop.has(win));
+      for (const win of [mainWindow, ...openPopups()]) refreshFrame(win, ownsTop.has(win));
     });
     app.on('activate', () => focusMain());
 

@@ -13,6 +13,8 @@ const DEFAULTS = {
   theme: 'system',              // light | dark | system
   tray: true,                   // 메뉴 막대 · 작업 표시줄 아이콘
   quickKey: 'Control+Alt+W',    // 빠른 입력 단축키
+  pinChat: false,               // 채팅 · Moa 창을 늘 맨 위에
+  pinMoa: false,
   trayHintShown: false,         // 윈도우: "작업 표시줄 오른쪽에 있어요"를 보여 줬는지
 };
 
