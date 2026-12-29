@@ -6,7 +6,8 @@ const { t } = require('./strings');
 /**
  * 빠른 입력 창. 다른 앱을 쓰다가 단축키로 부르고, 적으면 바로 사라진다.
  *
- * 미리 만들어 숨겨 두고 보였다 숨겼다만 한다 — 부를 때 만들면 웹을 여는 동안 기다려야 한다.
+ * 처음 부를 때 만들고, 숨긴 뒤 한동안 안 부르면 없앤다. 늘 숨겨 두면 한 번도 안 쓰는 사람도 메모리를 60~80MB 쓴다
+ * (2026-12-29에 쟀다). 적던 글은 부를 때마다 웹이 비우니 없애도 잃는 게 없다.
  */
 const WIDTH = 600;
 const HEIGHT = 220;
@@ -14,7 +15,8 @@ const MIN_HEIGHT = 120;
 const MAX_HEIGHT = 480;
 const TOP = 0.28;                         // 화면 위에서 28% 자리
 const LOAD_WAIT_MS = 8000;
-const STALE_MS = 6 * 60 * 60 * 1000;      // 오래 숨어 있으면 웹을 새로 받는다(배포가 반영되게)
+const DRAW_WAIT_MS = 3000;                // 웹을 받은 뒤 입력칸이 그려지기를 기다리는 시간
+const KEEP_MS = 10 * 60 * 1000;           // 이어서 또 부르면 바로 뜨게, 숨긴 뒤 이만큼은 남겨 둔다
 const isMac = process.platform === 'darwin';
 
 /**
@@ -28,14 +30,20 @@ function createQuick({ url, preload, wire, fallback }) {
   /** @type {BrowserWindow | null} */
   let win = null;
   let loading = null;    // Promise<boolean>
-  let loadedAt = 0;
+  let drawn = () => {};  // 웹이 입력칸을 그렸다고 알려 오면 부른다
+  let opening = null;    // 여는 중에 또 부르면 같이 기다린다
+  let sweeper = null;
   let shownAt = 0;
 
   const alive = () => !!win && !win.isDestroyed();
 
   function load() {
-    const target = win;
-    loading = target.loadURL(url()).then(() => { loadedAt = Date.now(); return true; }, () => false);
+    const ready = new Promise(resolve => { drawn = resolve; });
+    loading = win.loadURL(url()).then(async () => {
+      // 받자마자 보이면 빈 창이 먼저 뜬다. 알리지 않는 웹이면 조금만 기다린다.
+      await Promise.race([ready, new Promise(resolve => { setTimeout(resolve, DRAW_WAIT_MS); })]);
+      return true;
+    }, () => false);
     return loading;
   }
 
@@ -75,9 +83,6 @@ function createQuick({ url, preload, wire, fallback }) {
       if (early <= 0) hide();
       else setTimeout(() => { if (alive() && !win.isFocused()) hide(); }, early);
     });
-    win.on('hide', () => {
-      if (Date.now() - loadedAt > STALE_MS) void load();
-    });
     win.on('closed', () => { win = null; loading = null; });
     void load();
   }
@@ -101,7 +106,19 @@ function createQuick({ url, preload, wire, fallback }) {
     );
   }
 
-  async function open() {
+  /** ms 뒤에도 숨어 있으면 창을 없앤다. */
+  function sweep(ms = KEEP_MS) {
+    clearTimeout(sweeper);
+    sweeper = setTimeout(() => { if (alive() && !win.isVisible() && !opening) win.destroy(); }, ms);
+  }
+
+  function open() {
+    opening ??= show().finally(() => { opening = null; if (alive() && !win.isVisible()) sweep(); });
+    return opening;
+  }
+
+  async function show() {
+    clearTimeout(sweeper);
     ensure();
     if (win.isVisible()) { win.focus(); return; }
     const timeout = new Promise(resolve => { setTimeout(resolve, LOAD_WAIT_MS, false); });
@@ -119,11 +136,14 @@ function createQuick({ url, preload, wire, fallback }) {
   }
 
   function hide() {
-    if (alive() && win.isVisible()) win.hide();
+    if (!alive() || !win.isVisible()) return;
+    win.hide();
+    sweep();
   }
 
   return {
-    ensure,
+    ready: () => drawn(),
+    sweep,
     open: () => void open(),
     toggle: () => (alive() && win.isVisible() ? hide() : void open()),
     hide,

@@ -142,7 +142,8 @@ async function run_(ctx) {
       await shoot('dark', win);
       await js(win, `withyDesktop.setTheme('light')`);
 
-      await js(win, 'withyDesktop.openQuick()');
+      check('빠른 입력 창은 부르기 전에 없다', !quick.window());
+      await js(win, 'withyDesktop.openQuick(); withyDesktop.openQuick()'); // 여는 중에 또 눌러도 한 번만 뜬다
       const q = await until('빠른 입력 창', () => quick.window()?.isVisible() && quick.window());
       await until('보였다고 알림', () => js(q, 'window.shown === 1'));
       out.quick = { bounds: q.getBounds(), onTop: q.isAlwaysOnTop(), focused: q.isFocused(), strip: await js(q, `!!document.getElementById('withy-strip')`) };
@@ -252,6 +253,16 @@ async function run_(ctx) {
       await shoot('fullscreen', win);
       win.setFullScreen(false);
       await wait(2000);
+
+      // 안 쓰면 없애고, 다시 부르면 새로 만든다. 보고 있는 창은 없애지 않는다.
+      quick.sweep(100);
+      await until('안 쓰는 빠른 입력 창을 없앰', () => !quick.window());
+      ctx.openQuick();
+      const again = await until('빠른 입력 창을 다시 만듦', () => quick.window()?.isVisible() && quick.window());
+      quick.sweep(100);
+      await wait(600);
+      check('보고 있는 빠른 입력 창은 남는다', !again.isDestroyed());
+      quick.hide();
 
       // 시작 프로그램은 러너에서만 건드린다. 맥은 서명한 앱이 아니면 거절할 수 있어 적어만 둔다.
       if (process.env.CI) {

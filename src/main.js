@@ -165,7 +165,7 @@ function tellOpen() {
   mainWindow.webContents.send('withy:windows-open', { chat: alive(popups.chat), moa: alive(popups.moa) });
 }
 
-/** 윈도우에서 아이콘을 껐으면 마지막 창을 닫을 때 끝낸다. 숨겨 둔 빠른 입력 창은 세지 않는다. */
+/** 윈도우에서 아이콘을 껐으면 마지막 창을 닫을 때 끝낸다. 숨어 있는 빠른 입력 창은 세지 않는다. */
 function quitIfEmpty() {
   if (!isMac && !settings.get('tray') && !alive(mainWindow) && !openPopups().length) app.quit();
 }
@@ -316,11 +316,10 @@ const quick = createQuick({
 });
 const openQuick = () => (shell2 ? quick.open() : addInMain());
 
-/** 웹이 셸 2를 안다고 처음 알려 왔을 때. 한가해지면 빠른 입력 창을 미리 만들어 둔다. */
+/** 웹이 셸 2를 안다고 처음 알려 왔을 때. 이제 단축키를 누르면 빠른 입력 창을 띄운다. */
 function noteShell2(event) {
   if (shell2 || new URL(event.senderFrame.url).origin !== origin) return;
   shell2 = true;
-  setTimeout(() => { if (shell2 && !quitting) quick.ensure(); }, 4000);
 }
 
 // ── 메뉴 · 아이콘 · 알림 ───────────────────────────────────────────────────
@@ -494,7 +493,7 @@ ipcMain.handle('withy:set-prefs', (event, patch) => {
   return next;
 });
 
-onShell2('withy:quick-ready', () => {});
+onShell2('withy:quick-ready', (_arg, event) => { if (winOf(event) === quick.window()) quick.ready(); });
 onShell2('withy:open-quick', () => openQuick());
 onShell2('withy:close-quick', () => quick.hide());
 onShell2('withy:resize-quick', height => quick.resize(Number(height) || 0));
