@@ -495,6 +495,13 @@ onShell2('withy:titlebar', (owned, event) => {
   refreshFrame(win, !!owned);
 });
 
+on('withy:lang', lang => {
+  if (!['ko', 'en'].includes(lang) || settings.get('lang') === lang) return;
+  settings.set('lang', lang);
+  refreshMenus();
+  lock.sync();
+});
+
 ipcMain.handle('withy:lock-get', event => (fromApp(event) ? lock.forWeb() : null));
 on('withy:lock-open', what => lock.start(what));
 on('withy:lock-set', patch => void lock.change(patch));

@@ -32,7 +32,7 @@ function begin(state) {
 
 /** Touch ID는 잠긴 창을 보고 있을 때 한 번만 저절로 묻는다. */
 async function tryTouch(auto) {
-  if (s.mode !== 'lock' || !s.touch || s.until > Date.now() || (auto && (autoAsked || !document.hasFocus()))) return;
+  if (s.mode !== 'lock' || !s.touch || (auto && (autoAsked || !document.hasFocus()))) return;
   autoAsked = true;
   await lock.touch();
 }
@@ -122,7 +122,7 @@ function draw() {
     el('div', { className: `note${calm ? ' calm' : ''}`, textContent: note }),
     s.mode === 'lock' && s.canTouch && !s.touch && !waiting && offer(),
     el('div', { className: 'pills' },
-      s.mode === 'lock' && s.touch && !waiting && pill('Touch ID', () => tryTouch(false)),
+      s.mode === 'lock' && s.touch && pill(say('Touch ID로 열기', 'Use Touch ID'), () => tryTouch(false)),
       s.mode === 'lock' ? pill(say('비밀번호를 잊었어요', 'Forgot passcode'), () => { step = 'forgot'; typed = ''; draw(); }) : pill(say('취소', 'Cancel'), () => lock.close())),
   ].filter(Boolean));
 }

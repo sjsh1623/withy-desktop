@@ -9,6 +9,7 @@ const path = require('node:path');
  * "컴퓨터 켤 때 함께 열기"는 여기 없다 — 운영체제에 물어본 값이 맞다(prefs.js).
  */
 const DEFAULTS = {
+  lang: '',                     // 위디에서 고른 언어(웹이 알려 준다). 비어 있으면 컴퓨터 언어
   server: 'prod',               // 마지막에 있던 서버
   theme: 'system',              // light | dark | system
   tray: true,                   // 메뉴 막대 · 작업 표시줄 아이콘

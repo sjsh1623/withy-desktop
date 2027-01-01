@@ -232,6 +232,11 @@ contextBridge.exposeInMainWorld('withyDesktop', {
     return ipcRenderer.invoke('withy:on-top', next);
   },
 
+  /** 위디에서 고른 언어 'ko' | 'en'. 잠금 화면과 메뉴가 따른다(셸 4). */
+  setLang(lang) {
+    ipcRenderer.send('withy:lang', String(lang));
+  },
+
   // ── 셸 4 — 앱 잠금. 비밀번호는 껍데기 화면(lock.html)에서만 누르고 웹으로 오지 않는다 ──
   lock: {
     /** `{ v, on, bio, kind: 'touch' | null, after, hidePush, hideWidget }` */

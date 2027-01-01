@@ -1,6 +1,7 @@
 'use strict';
 
 const { app } = require('electron');
+const settings = require('./settings');
 
 /** 껍데기가 직접 그리는 글. 화면 글은 웹이 맡는다. 두 언어의 키 수를 맞춘다. */
 const KO = {
@@ -187,8 +188,10 @@ const EN = {
   authFailBody: 'Please try again in the app. You can close this window.',
 };
 
-/** `app.getLocale()` 은 앱이 준비된 뒤에만 맞는 값을 준다 — 부를 때마다 읽는다. */
+/** 위디에서 고른 언어를 따른다. 아직 못 들었으면 컴퓨터 언어 — `app.getLocale()` 은 앱이 준비된 뒤에만 맞는 값을 준다 — 부를 때마다 읽는다. */
 function lang() {
+  const picked = settings.get('lang');
+  if (picked === 'ko' || picked === 'en') return picked;
   return String(app.getLocale() || '').toLowerCase().startsWith('ko') ? 'ko' : 'en';
 }
 

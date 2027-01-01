@@ -330,6 +330,12 @@ async function lockChecks({ win, lock, js, check, item }) {
   await see('잠김', /열려면|to open/);
   check('작은 창도 덮인다', !!lock.coverOf(chat));
   await snap('locked');
+  // 컴퓨터 언어가 아니라 위디에서 고른 언어로 — 잠긴 동안 바꿔도 바로.
+  await js(win, `withyDesktop.setLang('en')`);
+  await see('영어로', /to open Withy/);
+  await snap('locked-en');
+  await js(win, `withyDesktop.setLang('ko')`);
+  await see('한국어로', /위디를 열려면/);
   await shootScreen(path.join(path.resolve(process.env.WITHY_SMOKE), 'screen-locked.png')); // 창 단추와 덮개가 같이 보이는지
   const paths = await js(win, 'paths.length');
   item('CommandOrControl+2').click();

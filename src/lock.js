@@ -221,7 +221,7 @@ function createLock(deps) {
     return { ...r, state: state() };
   });
   handle('touch', async () => {
-    if (!locked || !conf?.bio || conf.until > Date.now() || !await touch(t('touchReason'))) return false;
+    if (!locked || !conf?.bio || !await touch(t('touchReason'))) return false;
     if (!locked) return true;
     if (conf.tries) save({ ...conf, tries: 0, until: 0 });
     unlock();
