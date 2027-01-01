@@ -37,6 +37,7 @@ const validPin = pin => typeof pin === 'string' && /^\d{6}$/.test(pin);
  * @param {object} deps
  * @param {() => BrowserWindow[]} deps.windows    덮을 창들(빠른 입력은 빼고)
  * @param {() => BrowserWindow} deps.focusMain
+ * @param {(win: BrowserWindow, tone: 'dark' | 'light' | null) => void} deps.paint  윈도우 창 단추 색
  * @param {() => void} deps.onLock                잠기는 순간 — 빠른 입력을 숨긴다
  * @param {() => Promise<void>} deps.signOut      웹을 비우고 로그인 화면으로
  * @param {() => void} deps.changed               웹과 메뉴에 알린다
@@ -49,6 +50,7 @@ function createLock(deps) {
   let flow = null;          // 'setup' | 'change' | 'off' — 큰 창에만
   let flowOk = false;       // 지금 비밀번호를 맞혔다
   let asking = false;
+  let openedAt = 0;         // 마지막으로 열거나 켠 때. Touch ID는 자리 비운 시간을 0으로 돌리지 않아서 이때부터 센다
   /** @type {Map<BrowserWindow, WebContentsView>} */
   const covers = new Map();
 
@@ -114,6 +116,7 @@ function createLock(deps) {
       void view.webContents.loadFile(PAGE).then(() => { if (win.isFocused()) focus(); }, () => {});
     }
     fit(win, view);
+    deps.paint(win, locked ? 'dark' : 'light');
     if (win.isFocused()) view.webContents.focus();
   }
 
@@ -122,6 +125,7 @@ function createLock(deps) {
     view.stop();
     if (!win.isDestroyed()) {
       win.contentView.removeChildView(view);
+      deps.paint(win, null);
       if (win.isFocused()) win.webContents.focus();
     }
     view.webContents.close();
@@ -144,6 +148,7 @@ function createLock(deps) {
     deps.changed();
   }
   function unlock() {
+    openedAt = Date.now();
     locked = false;
     sync();
     deps.changed();
@@ -225,6 +230,7 @@ function createLock(deps) {
     const secret = { salt, hash: digest(salt, pin), tries: 0, until: 0 };
     save(conf ? { ...conf, ...secret } : { bio: false, after: 300, hidePush: true, owner: signedIn, ...secret });
     settings.set('lockAgain', false);
+    openedAt = Date.now();
     deps.changed();
     return { ok: true };
   });
@@ -241,7 +247,8 @@ function createLock(deps) {
   // ── 자리를 비웠을 때 ──
 
   function watch() {
-    setInterval(() => { if (conf && !locked && powerMonitor.getSystemIdleTime() >= conf.after) lockNow(); }, 5000);
+    const away = () => Math.min(powerMonitor.getSystemIdleTime(), (Date.now() - openedAt) / 1000);
+    setInterval(() => { if (conf && !locked && away() >= conf.after) lockNow(); }, 5000);
     // 컴퓨터를 잠그거나 재우면 시간을 기다리지 않는다.
     powerMonitor.on('lock-screen', lockNow);
     powerMonitor.on('suspend', lockNow);

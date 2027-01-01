@@ -21,8 +21,12 @@ const hasMica = isWin && Number(os.release().split('.')[2] || 0) >= 22621;
 const solid = () => (nativeTheme.shouldUseDarkColors ? '#0E1512' : '#EEF3F0');
 const symbol = () => (nativeTheme.shouldUseDarkColors ? '#E6EDE9' : '#14211B');
 
-function overlay(owned) {
-  return { color: '#00000000', symbolColor: symbol(), height: owned ? OWNED : STRIP };
+/** 잠금 화면이 덮고 있으면 그 바탕에 맞춘다. lock.js 가 바꾼다. */
+const COVER = { dark: '#E6EDE9', light: '#14211B' };
+const covered = new WeakMap();
+
+function overlay(owned, tone) {
+  return { color: '#00000000', symbolColor: COVER[tone] || symbol(), height: owned ? OWNED : STRIP };
 }
 
 function frameOptions() {
@@ -48,8 +52,15 @@ function frameOptions() {
 /** 밝기가 바뀌거나 웹이 위쪽을 맡고 놓을 때 창 단추를 맞춘다. */
 function refreshFrame(win, owned) {
   if (!isWin || !win || win.isDestroyed()) return;
-  win.setTitleBarOverlay(overlay(owned));
+  win.setTitleBarOverlay(overlay(owned, covered.get(win)));
   if (!hasMica) win.setBackgroundColor(solid());
 }
 
-module.exports = { frameOptions, refreshFrame, hasMica, STRIP, OWNED };
+/** @param {'dark' | 'light' | null} tone 덮은 화면의 바탕 밝기. 걷으면 null */
+function coverFrame(win, tone, owned) {
+  if (tone) covered.set(win, tone);
+  else covered.delete(win);
+  refreshFrame(win, owned);
+}
+
+module.exports = { frameOptions, refreshFrame, coverFrame, hasMica, STRIP, OWNED };

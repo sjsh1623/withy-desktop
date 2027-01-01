@@ -16,7 +16,7 @@ const {
 const settings = require('./settings');
 const windowState = require('./windowState');
 const { t } = require('./strings');
-const { frameOptions, refreshFrame } = require('./frame');
+const { frameOptions, refreshFrame, coverFrame } = require('./frame');
 const { buildMenu } = require('./menu');
 const { syncTray } = require('./tray');
 const { createQuick } = require('./quick');
@@ -317,6 +317,7 @@ let afterUnlock = null;        // 잠긴 동안 누른 알림 · 메뉴. 푼 뒤
 const lock = createLock({
   windows: () => [mainWindow, ...openPopups()].filter(alive),
   focusMain,
+  paint: (win, tone) => coverFrame(win, tone, ownsTop.has(win)),
   onLock: () => { afterUnlock = null; quick.hide(); },
   opened: () => { const go = afterUnlock; afterUnlock = null; go?.(); },
   changed: () => {
