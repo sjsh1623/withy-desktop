@@ -12,17 +12,18 @@ let bad = false;
 let err = '';
 let busy = false;
 let autoAsked = false;
+let next = false;         // 다음부터 Touch ID로 열기
 let ticker = null;
 
 const say = (ko, en) => (s.lang === 'ko' ? ko : en);
 
-function begin(next) {
-  const turned = !s || s.mode !== next.mode;
-  s = next;
+function begin(state) {
+  const turned = !s || s.mode !== state.mode;
+  s = state;
   if (turned) {
     step = s.mode === 'setup' || (s.mode === 'change' && s.asked) ? 'new' : 'pin';
     if (s.broken) step = 'forgot';
-    typed = ''; first = ''; bad = false; err = '';
+    typed = ''; first = ''; bad = false; err = ''; next = false;
     autoAsked = false;
   }
   draw();
@@ -50,6 +51,14 @@ function dots(n, isBad) {
   d.setAttribute('aria-label', say(`여섯 자리 중 ${n}자리 입력`, `${n} of 6 digits entered`));
   for (let i = 0; i < LEN; i += 1) d.append(el('i', { className: i < n ? 'on' : '' }));
   return d;
+}
+
+/** 비밀번호로만 열던 사람에게: 체크하고 비밀번호를 맞히면 Touch ID를 켠다. */
+function offer() {
+  const b = el('button', { className: 'offer', onclick: () => { next = !next; draw(); } }, el('i', { textContent: '✓' }), say('다음부터 Touch ID로 열기', 'Use Touch ID next time'));
+  b.setAttribute('role', 'checkbox');
+  b.setAttribute('aria-checked', String(next));
+  return b;
 }
 
 function draw() {
@@ -107,19 +116,20 @@ function draw() {
     else if (s.tries && toWait > 0 && toWait <= 2) note = say(`${toWait}번 더 틀리면 ${s.firstWait}초 기다려야 해요`, `${toWait} more and you’ll wait ${s.firstWait} seconds`);
     else if (s.mode === 'lock' && s.touch && !s.tries) { note = say('Touch ID에 손가락을 대도 열려요', 'You can also use Touch ID'); calm = true; }
   }
-  main.replaceChildren(
+  main.replaceChildren(...[
     h(title),
     dots(waiting ? 0 : typed.length, bad && !waiting),
     el('div', { className: `note${calm ? ' calm' : ''}`, textContent: note }),
+    s.mode === 'lock' && s.canTouch && !s.touch && !waiting && offer(),
     el('div', { className: 'pills' },
       s.mode === 'lock' && s.touch && !waiting && pill('Touch ID', () => tryTouch(false)),
       s.mode === 'lock' ? pill(say('비밀번호를 잊었어요', 'Forgot passcode'), () => { step = 'forgot'; typed = ''; draw(); }) : pill(say('취소', 'Cancel'), () => lock.close())),
-  );
+  ].filter(Boolean));
 }
 
 async function full(pin) {
   if (step === 'pin') {
-    const r = await lock.pin(pin);
+    const r = await lock.pin(pin, next);
     typed = '';
     if (!r || r.out) return;
     if (r.ok) { if (s.mode === 'change') { s = r.state; step = 'new'; } bad = false; } else { bad = true; typed = pin; s = r.state; }

@@ -205,14 +205,18 @@ function createLock(deps) {
   }
 
   const fromCover = event => [...covers.values()].some(v => v.webContents === event.sender);
-  const handle = (name, fn) => ipcMain.handle(`lock:${name}`, (event, arg) => (fromCover(event) ? fn(arg) : null));
+  const handle = (name, fn) => ipcMain.handle(`lock:${name}`, (event, ...args) => (fromCover(event) ? fn(...args) : null));
 
   handle('state', state);
-  handle('pin', async pin => {
+  handle('pin', async (pin, next) => {
     if (!locked && !flow) return null;
     const r = check(pin);
     if (r.out) { await signOut(); return r; }
-    if (r.ok && locked) unlock();
+    if (r.ok && locked) {
+      unlock();
+      // '다음부터 Touch ID로 열기'를 체크하고 비밀번호를 맞혔다 — 연 뒤에 지문을 한 번 확인하고 켠다.
+      if (next === true && !conf.bio && kind()) void touch(t('touchReason')).then(ok => { if (ok && conf) { save({ ...conf, bio: true }); deps.changed(); } });
+    }
     else if (r.ok && flow === 'off') { clear(); endFlow(); deps.changed(); } else if (r.ok) flowOk = true;
     return { ...r, state: state() };
   });
