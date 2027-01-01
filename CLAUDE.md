@@ -42,6 +42,15 @@
 | `onTop(next?)` | 이 창을 늘 맨 위에. 값을 안 주면 지금 값만. 창마다 기억한다 |
 | `notify({ …, window: 'chat' })` | 누르면 그 작은 창이 뜨고, 그 대화를 보고 있을 때만 알리지 않는다 |
 
+`shell`이 4 이상이면 앱 잠금이 있다(`lock` 안에 모아 둔다, 웹 짝은 `tossa/web/src/lib/appLock.ts`).
+
+| 이름 | 하는 일 |
+|---|---|
+| `lock.get()` · `lock.onChange(cb)` | `{ v, on, bio, kind: 'touch' \| null, after, hidePush, hideWidget }` |
+| `lock.open('setup' \| 'change' \| 'off')` | 껍데기가 화면을 띄워 비밀번호를 묻는다. 비밀번호는 웹으로 오지 않는다 |
+| `lock.set({ bio, after, hidePush })` | 잠긴 동안에는 듣지 않는다. Touch ID를 켤 때는 지문을 한 번 확인한다 |
+| `lock.owner(id)` | 지금 로그인한 사람. 다른 사람이면 앞사람의 잠금을 지운다 |
+
 웹이 셸 2 이름을 한 번이라도 불러야 껍데기는 "빠른 입력 화면이 있는 웹"으로 본다(`main.js: noteShell2`). 그 전에는 단축키를 눌러도 큰 창에서 `quick-add`를 연다 — 예전 웹은 `/quick`을 몰라서 작은 창에 소개 화면이 뜬다.
 
 메시지:
@@ -69,6 +78,7 @@
 - **창을 닫아도 숨기기만 한다**(아이콘이 켜져 있을 때). 웹이 살아 있어야 알림이 온다. 그래서 "창이 다 닫혔나"를 셀 때 `BrowserWindow.getAllWindows()`를 쓰지 않는다 — 숨어 있는 빠른 입력 창이 섞인다.
 - **빠른 입력 창을 미리 만들어 두지 않는다**(2026-12-29, 데스크탑 메모리를 줄이려고). 부를 때 만들고, 숨긴 뒤 10분 동안 안 부르면 없앤다(`quick.js`). 늘 숨겨 두면 60~80MB를 쓴다.
 - **맥의 `show` 이벤트를 믿지 않는다.** 창이 가려져 있으면 오지 않는다. `blur`는 숨기자마자 다시 띄우면 늦게 온다(`quick.js`).
+- **앱 잠금은 창마다 우리 화면을 웹 위에 덮는다**(`lock.js` · `lock.html`). 웹에 그리지 않는다 — 웹이 못 떠도 잠겨야 하고 비밀번호가 웹에 가면 안 된다. 새 창을 만들면 `lock`의 `windows`에 넣는다. 잠긴 동안 누른 메뉴 · 알림은 `afterUnlock`에 두었다가 푼 뒤에 한다. 틀린 횟수는 확인하기 **전에** 적는다. 로그아웃은 웹을 비우고 저장소를 지운 **뒤에** 잠금을 지운다. 점검만 빨리: `WITHY_SMOKE_LOCK=1`.
 - **아이콘은 `scripts/make-icons.py`로만 만든다.** 로고를 다시 그리지 않고 `build/src/`의 원본을 줄이기만 한다. 맥 · 윈도우 앱 아이콘이 서로 다른 건 일부러다(맥은 둘레 여백, 윈도우는 꽉 채움).
 - **글은 `strings.js`에 한국어와 영어를 같이 넣는다.** 한국어 앱 이름은 '위디', 영어는 'Withy'. 고객이 보는 글에 다른 회사 이름을 쓰지 않는다. 맥에서 Finder · 메뉴 막대에 보이는 이름은 `build/mac/*.lproj`, 스토어판은 `build/appx/Resources.lang-*.resw`에 있다.
 - **맥은 Developer ID 서명 + 애플 공증이 둘 다 있어야 내보낸다.** 없으면 빌드가 멈추게 두었다. `mac.identity`에 `Developer ID Application:`을 붙이면 electron-builder가 거절한다. `disable-library-validation`도 그대로 둔다.

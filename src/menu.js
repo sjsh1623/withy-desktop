@@ -11,7 +11,7 @@ const isMac = process.platform === 'darwin';
  * 항목은 화면을 옮기거나(`nav`) 웹이 받는 명령을 보낸다(`cmd`). 눌러도 아무 일이 없는 항목은 두지 않는다.
  * 윈도우는 메뉴 막대가 보이지 않지만 단축키는 이 메뉴가 받는다.
  */
-function buildMenu({ sendNavigate, sendCommand, openPopup, canOpen, openQuick, checkForUpdates, backToProd }) {
+function buildMenu({ sendNavigate, sendCommand, openPopup, canOpen, openQuick, checkForUpdates, backToProd, lockNow }) {
   const nav = (label, routePath, accelerator) => ({ label, accelerator, click: () => sendNavigate(routePath) });
   const cmd = (label, command, accelerator) => ({ label, accelerator, click: () => sendCommand(command) });
   const link = (label, url) => ({ label, click: () => void shell.openExternal(url) });
@@ -20,6 +20,9 @@ function buildMenu({ sendNavigate, sendCommand, openPopup, canOpen, openQuick, c
   const settings = nav(t('settings'), '/desk/settings', 'CommandOrControl+,');
   // 스토어에서 받은 앱은 스토어가 새 버전을 넣어 준다.
   const updates = checkForUpdates ? [{ label: t('checkUpdates'), click: () => void checkForUpdates() }] : [];
+
+  // 앱 잠금을 켠 기기에만 있다. 윈도우 키는 프로그램이 못 쓰는 조합이 많아 Ctrl+Alt+L.
+  const lock = lockNow ? [{ label: t('lockNow'), accelerator: isMac ? 'Control+Command+L' : 'Control+Alt+L', click: () => lockNow() }] : [];
 
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const template = [];
@@ -32,6 +35,7 @@ function buildMenu({ sendNavigate, sendCommand, openPopup, canOpen, openQuick, c
         ...updates,
         line,
         settings,
+        ...lock,
         line,
         { role: 'services', label: t('services') },
         line,
@@ -55,7 +59,7 @@ function buildMenu({ sendNavigate, sendCommand, openPopup, canOpen, openQuick, c
       nav(t('export'), '/more/export'),
       line,
       { role: 'close', label: t('closeWindow') },
-      ...(isMac ? [] : [line, settings, ...updates, line, { role: 'quit', label: t('quit') }]),
+      ...(isMac ? [] : [line, settings, ...lock, ...updates, line, { role: 'quit', label: t('quit') }]),
     ],
   });
 

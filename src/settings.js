@@ -15,6 +15,8 @@ const DEFAULTS = {
   quickKey: 'Control+Alt+W',    // 빠른 입력 단축키
   pinChat: false,               // 채팅 · Moa 창을 늘 맨 위에
   pinMoa: false,
+  lockOn: false,                // 앱 잠금을 켠 기기인지(값은 lock.json) · 비밀번호를 잊어 다시 로그인하는 중인지
+  lockAgain: false,
   trayHintShown: false,         // 윈도우: "작업 표시줄 오른쪽에 있어요"를 보여 줬는지
 };
 

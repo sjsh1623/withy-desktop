@@ -6,6 +6,7 @@ const {
 const path = require('node:path');
 
 // 자동 점검은 쓰던 앱과 자료 폴더를 나눠 쓴다 — 로그인도 한 번만 켜기 잠금도 건드리지 않게.
+if (process.env.WITHY_SMOKE) app.commandLine.appendSwitch('use-mock-keychain');
 if (process.env.WITHY_SMOKE) app.setPath('userData', path.join(path.resolve(process.env.WITHY_SMOKE), 'userdata'));
 
 const {
@@ -20,6 +21,7 @@ const { buildMenu } = require('./menu');
 const { syncTray } = require('./tray');
 const { createQuick } = require('./quick');
 const prefs = require('./prefs');
+const { createLock } = require('./lock');
 const { saveToDownloads } = require('./downloads');
 const { beginExternalAuth, endExternalAuth, onAuthResult } = require('./auth');
 const { initAutoUpdate, checkForUpdates, installUpdate } = require('./updates');
@@ -79,6 +81,7 @@ function openWindow(key, size, title, url, place) {
   });
   windowState.track(key, win);
   wireWindow(win);
+  if (lock.isLocked()) setImmediate(() => lock.sync()); // 잠긴 채 여는 창은 보이기 전에 덮는다
 
   // 첫 그림이 준비되면 보인다(흰 번쩍임 방지). 서버가 늦으면 3초 뒤에는 그냥 보인다 —
   // 켰는데 아무것도 안 나오는 것보다 낫다.
@@ -131,6 +134,7 @@ function createMainWindow(url = overrideUrl || urlFor('/home')) {
 function openPopup(kind) {
   const spec = POPUPS[kind];
   if (!spec) return;
+  if (lock.isLocked()) { focusMain(); afterUnlock = () => openPopup(kind); return; }
   const open = popups[kind];
   if (alive(open)) {
     if (open.isMinimized()) open.restore();
@@ -283,6 +287,7 @@ function backToProd() {
 /** 화면을 옮긴다. 웹이 아직 못 받으면 그 주소를 바로 연다. */
 function sendNavigate(routePath) {
   const win = focusMain();
+  if (lock.isLocked()) { afterUnlock = () => sendNavigate(routePath); return; }
   if (rendererReady) {
     win.webContents.send('withy:navigate', routePath);
   } else {
@@ -294,6 +299,7 @@ function sendNavigate(routePath) {
 /** 메뉴 · 단축키 명령(새 지출, 찾기 …). */
 function sendCommand(command, payload = null) {
   const win = focusMain();
+  if (lock.isLocked()) { afterUnlock = () => sendCommand(command, payload); return; }
   if (rendererReady) win.webContents.send('withy:command', { command, payload });
   else pendingCommand = { command, payload };
 }
@@ -305,6 +311,29 @@ function openDeepLink(rawUrl) {
   else pendingPath = routePath;
 }
 
+// ── 앱 잠금 ────────────────────────────────────────────────────────────────
+
+let afterUnlock = null;        // 잠긴 동안 누른 알림 · 메뉴. 푼 뒤에 한다
+const lock = createLock({
+  windows: () => [mainWindow, ...openPopups()].filter(alive),
+  focusMain,
+  onLock: () => { afterUnlock = null; quick.hide(); },
+  opened: () => { const go = afterUnlock; afterUnlock = null; go?.(); },
+  changed: () => {
+    refreshMenus();
+    for (const win of [mainWindow, ...openPopups()]) if (alive(win)) win.webContents.send('withy:lock', lock.forWeb());
+  },
+  // 떠 있는 웹이 로그인을 다시 적지 못하게 먼저 비운다.
+  signOut: async () => {
+    for (const win of openPopups()) win.destroy();
+    quick.reset();
+    const win = focusMain();
+    await win.loadURL('about:blank').catch(() => {});
+    await lock.clearData();
+    load(win, urlFor('/login'));
+  },
+});
+
 // ── 빠른 입력 ──────────────────────────────────────────────────────────────
 
 const addInMain = () => sendCommand('quick-add');
@@ -314,7 +343,7 @@ const quick = createQuick({
   wire: wireWindow,
   fallback: addInMain,
 });
-const openQuick = () => (shell2 ? quick.open() : addInMain());
+const openQuick = () => (lock.isLocked() ? focusMain() : shell2 ? quick.open() : addInMain());
 
 /** 웹이 셸 2를 안다고 처음 알려 왔을 때. 이제 단축키를 누르면 빠른 입력 창을 띄운다. */
 function noteShell2(event) {
@@ -326,7 +355,7 @@ function noteShell2(event) {
 
 function refreshMenus() {
   const toProd = origin === SERVERS.dev ? backToProd : undefined;
-  buildMenu({ sendNavigate, sendCommand, openPopup, canOpen, openQuick, checkForUpdates, backToProd: toProd });
+  buildMenu({ sendNavigate, sendCommand, openPopup, canOpen, openQuick, checkForUpdates, backToProd: toProd, lockNow: lock.isOn() ? lock.lockNow : undefined });
   syncTray(settings.get('tray'), {
     open: () => void focusMain(),
     quick: openQuick,
@@ -381,6 +410,7 @@ on('withy:notify', (payload, event) => {
   const body = String(payload?.body || '');
   if (!title && !body) return;
   const routePath = payload.routePath ? String(payload.routePath) : null;
+  const hide = lock.hidesPush(); // 잠금을 켠 기기에는 금액과 이름을 빼고 띄운다
   const kind = POPUPS[payload.window] ? payload.window : null;
   if (watching(kind)) return;
   // 창이 둘 열려 있으면 같은 알림을 둘 다 부탁한다.
@@ -390,8 +420,8 @@ on('withy:notify', (payload, event) => {
   if (key === lastNotice.key && from !== lastNotice.from && now - lastNotice.at < 5000) return;
   lastNotice = { key, from, at: now };
   notify({
-    title: title || t('app'),
-    body,
+    title: hide ? t('app') : title || t('app'),
+    body: hide ? t('hiddenNotice') : body,
     silent: !!payload.silent,
     onClick: () => {
       if (kind) openPopup(kind);
@@ -406,6 +436,7 @@ on('withy:notify', (payload, event) => {
  * 어느 대화인지 말하지 않은 알림(일정 · 예전 웹)은 위디 창을 하나라도 보고 있으면 띄우지 않는다.
  */
 function watching(kind) {
+  if (lock.isLocked()) return false;
   const focused = [mainWindow, ...openPopups()].find(w => alive(w) && w.isFocused());
   if (!focused) return false;
   if (!kind || kindOf(focused) === kind) return true;
@@ -462,6 +493,11 @@ onShell2('withy:titlebar', (owned, event) => {
   else ownsTop.delete(win);
   refreshFrame(win, !!owned);
 });
+
+ipcMain.handle('withy:lock-get', event => (fromApp(event) ? lock.forWeb() : null));
+on('withy:lock-open', what => lock.start(what));
+on('withy:lock-set', patch => void lock.change(patch));
+on('withy:lock-owner', (id, event) => { if (winOf(event) === mainWindow && /^\d{1,19}$/.test(id)) lock.owner(id); });
 
 onShell2('withy:set-theme', mode => {
   if (!['light', 'dark', 'system'].includes(mode)) return;
@@ -560,9 +596,11 @@ if (!app.requestSingleInstanceLock()) {
     saveToDownloads();
     if (!process.env.WITHY_SMOKE) registerProtocol();
 
+    lock.load();
     createMainWindow();
     refreshMenus();
-    prefs.startQuickKey(() => (shell2 ? quick.toggle() : addInMain()));
+    lock.watch();
+    prefs.startQuickKey(() => (lock.isLocked() ? focusMain() : shell2 ? quick.toggle() : addInMain()));
     initAutoUpdate(version => {
       updateReady = true;
       refreshMenus();
@@ -577,7 +615,7 @@ if (!app.requestSingleInstanceLock()) {
     app.on('activate', () => focusMain());
 
     if (process.env.WITHY_SMOKE) {
-      require('./smoke').run({ dir: path.resolve(process.env.WITHY_SMOKE), main: () => mainWindow, quick, openQuick });
+      require('./smoke').run({ dir: path.resolve(process.env.WITHY_SMOKE), main: () => mainWindow, quick, openQuick, lock });
     }
   });
 

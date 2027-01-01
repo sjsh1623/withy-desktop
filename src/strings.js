@@ -16,6 +16,9 @@ const KO = {
   hideOthers: '다른 앱 가리기',
   unhide: '모두 보기',
   quit: '위디 종료',
+  lockNow: '위디 잠금',
+  touchReason: '위디 잠금 해제',
+  hiddenNotice: '새 소식이 있어요',
 
   file: '파일',
   newEntry: '새 지출…',
@@ -105,6 +108,9 @@ const EN = {
   hideOthers: 'Hide Others',
   unhide: 'Show All',
   quit: 'Quit Withy',
+  lockNow: 'Lock Withy',
+  touchReason: 'unlock Withy',
+  hiddenNotice: 'You have something new',
 
   file: 'File',
   newEntry: 'New Expense…',

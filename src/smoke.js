@@ -69,6 +69,11 @@ async function run_(ctx) {
     await until('큰 창이 보임', () => win.isVisible());
     await until('웹을 다 엶', () => !win.webContents.isLoading(), 40000);
     await wait(2500);
+    const item = accel => Menu.getApplicationMenu().items.flatMap(i => i.submenu.items).find(i => i.accelerator === accel);
+    if (process.env.WITHY_SMOKE_LOCK) { // 앱 잠금만 빨리 본다
+      await lockChecks({ win, lock: ctx.lock, js, check, item });
+      throw 'lock only';
+    }
 
     out.url = win.webContents.getURL();
     out.bounds = win.getBounds();
@@ -95,7 +100,7 @@ async function run_(ctx) {
 
     const isApp = out.url.startsWith('http');
     if (isApp) {
-      check('셸 3', out.page.shell === 3, out.page.shell);
+      check('셸 4', out.page.shell === 4, out.page.shell);
       check('웹에서 노드를 못 쓴다', out.page.node === 'undefinedundefined', out.page.node);
       const media = await js(win, `navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'granted', e => e.name) : 'none'`);
       check('마이크 거절', media !== 'granted', media);
@@ -167,7 +172,6 @@ async function run_(ctx) {
       await until('다른 창을 누르면 숨음', () => !q.isVisible());
 
       // 메뉴 → 웹. 창을 닫아도 앱은 남고, 메뉴를 누르면 다시 나온다.
-      const item = accel => Menu.getApplicationMenu().items.flatMap(i => i.submenu.items).find(i => i.accelerator === accel);
       item('CommandOrControl+N').click();
       await until('새 지출 명령', () => js(win, `commands.includes('quick-add')`));
       win.close();
@@ -247,6 +251,8 @@ async function run_(ctx) {
       chat.close();
       await until('큰 창이 닫힌 걸 앎', () => js(win, 'window.open.chat === false && window.open.moa === false'));
 
+      await lockChecks({ win, lock: ctx.lock, js, check, item });
+
       win.setFullScreen(true);
       await wait(2500);
       out.fullscreen = await js(win, `({ overlay: !!(navigator.windowControlsOverlay && navigator.windowControlsOverlay.visible) })`);
@@ -273,7 +279,7 @@ async function run_(ctx) {
       }
     }
   } catch (err) {
-    out.checks['끝까지'] = { failed: String(err?.stack || err) };
+    if (err !== 'lock only') out.checks['끝까지'] = { failed: String(err?.stack || err) };
   }
 
   nativeTheme.themeSource = 'system';
@@ -281,6 +287,103 @@ async function run_(ctx) {
   fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(out, null, 2));
   console.log(`[smoke] ${failed.length ? 'FAILED' : 'OK'} ${out.url} ${JSON.stringify(Object.fromEntries(failed))}`);
   app.exit(failed.length ? 1 : 0);
+}
+
+/** 앱 잠금: 켜기 → 잠그기 → 틀리기 → 열기 → 알림 가리기 → 끄기, 그리고 잊었을 때. */
+async function lockChecks({ win, lock, js, check, item }) {
+  const LOCK_KEY = process.platform === 'darwin' ? 'Control+Command+L' : 'Control+Alt+L';
+  const page = () => lock.coverOf(win)?.webContents;
+  const text = () => page()?.executeJavaScript(`document.querySelector('h1')?.textContent || ''`).catch(() => '');
+  const see = (what, re) => until(what, async () => page() && re.test(await text()));
+  const type = async pin => { for (const d of pin) { page().sendInputEvent({ type: 'keyDown', keyCode: d }); page().sendInputEvent({ type: 'keyUp', keyCode: d }); await wait(40); } };
+  // 덮개는 웹과 다른 화면이라 창째로 찍는다. 맥은 창 번호로 그 창만, 그 밖은 덮개만.
+  const snap = async name => {
+    await wait(400);
+    const file = path.join(path.resolve(process.env.WITHY_SMOKE), `lock-${name}.png`);
+    if (process.platform === 'darwin') await run('screencapture', ['-x', '-o', '-l', win.getMediaSourceId().split(':')[1], file]);
+    else await page().capturePage().then(i => fs.writeFileSync(file, i.toPNG()), e => console.warn('[smoke] lock capture failed:', e.message));
+  };
+  const press = re => page().executeJavaScript(`[...document.querySelectorAll('button')].find(b => ${re}.test(b.textContent)).click()`);
+
+  check('잠금은 처음에 꺼져 있다', !(await js(win, 'withyDesktop.lock.get()')).on && !item(LOCK_KEY));
+  await js(win, `withyDesktop.lock.owner('7'); withyDesktop.lock.open('setup')`);
+  await see('새 비밀번호', /새로운|new 6/);
+  await snap('new');
+  await type('123456');
+  await until('쉬운 번호 거절', async () => /쉬운|easy/.test(await page().executeJavaScript('document.body.innerText')));
+  await type('195028');
+  await see('한 번 더', /한 번 더|again/);
+  await type('195028');
+  await until('켜짐', async () => (await js(win, 'withyDesktop.lock.get()')).on);
+  if (await js(win, 'withyDesktop.lock.get().then(s => s.kind)')) { await see('Touch ID 묻기', /Touch ID/); await press('/비밀번호만|only/'); }
+  await see('켰어요', /켰어요|is on/);
+  await snap('done');
+  await press('/확인|Done/');
+  await until('걷힘', () => !page());
+  const saved = fs.readFileSync(path.join(app.getPath('userData'), 'lock.json'), 'utf8');
+  check('비밀번호를 그대로 적지 않는다', !saved.includes('195028'));
+
+  await js(win, `withyDesktop.openWindow('chat')`);
+  const chat = await until('채팅 창', () => BrowserWindow.getAllWindows().find(w => ['위디 채팅', 'Withy Chat'].includes(w.getTitle())));
+  await until('채팅 창이 보임', () => chat.isVisible());
+  item(LOCK_KEY).click();
+  await see('잠김', /열려면|to open/);
+  check('작은 창도 덮인다', !!lock.coverOf(chat));
+  await snap('locked');
+  await shootScreen(path.join(path.resolve(process.env.WITHY_SMOKE), 'screen-locked.png')); // 창 단추와 덮개가 같이 보이는지
+  const paths = await js(win, 'paths.length');
+  item('CommandOrControl+2').click();
+  await wait(300);
+  check('잠긴 동안 웹을 움직이지 않는다', await js(win, 'paths.length') === paths);
+  await js(win, `withyDesktop.lock.set({ hidePush: false })`);
+  await wait(200);
+  check('잠긴 동안 웹이 설정을 못 바꾼다', lock.forWeb().hidePush);
+  await type('000000');
+  await see('틀림', /달라요|Wrong/);
+  await snap('wrong');
+  await type('195028');
+  await until('열림', () => !page() && !lock.coverOf(chat));
+  await until('누른 화면으로', () => js(win, `paths.length > ${paths} && paths.at(-1) === '/ledger'`));
+
+  const show = Notification.prototype.show;
+  let seen = null;
+  Notification.prototype.show = function () { seen = [this.title, this.body]; };
+  win.isFocused = () => false; chat.isFocused = () => false;
+  await js(win, `withyDesktop.notify({ title: '민준', body: '점심 38,000원', routePath: '/ledger' })`);
+  await until('알림', () => seen);
+  Notification.prototype.show = show;
+  delete win.isFocused; delete chat.isFocused;
+  check('알림에 금액과 이름이 없다', !/민준|38,000/.test(seen.join(' ')), seen);
+  chat.close();
+
+  await js(win, `withyDesktop.lock.open('off')`);
+  await see('끄기 전에 묻기', /지금 쓰는|current/);
+  await type('195028');
+  await until('꺼짐', async () => !page() && !(await js(win, 'withyDesktop.lock.get()')).on);
+
+  // 열 번 틀리면 로그아웃. 기다리는 시간은 건너뛰지 않고 5번째에 막히는 것까지만 본다.
+  await js(win, `localStorage.setItem('tossa.accessToken', 'x'); withyDesktop.lock.open('setup')`);
+  await see('다시 켜기', /새로운|new 6/);
+  await type('195028'); await see('한 번 더', /한 번 더|again/); await type('195028');
+  await until('다시 켜짐', () => lock.isOn());
+  lock.lockNow();
+  await see('잠김', /열려면|to open/);
+  for (let i = 1; i <= 5; i += 1) { await type('111112'); await until(`${i}번 틀림`, async () => (await page().executeJavaScript('lock.state()')).tries === i); await wait(200); }
+  await see('기다리기', /초 뒤|sec/);
+  await snap('wait');
+  await type('195028');
+  await wait(400);
+  check('기다리는 동안은 맞는 번호도 안 받는다', lock.isLocked());
+  await press('/잊었어요|Forgot/');
+  await see('잊었을 때', /다시 로그인|Log in again/);
+  await snap('forgot');
+  await press('/다시 로그인|Log in again/');
+  await until('로그인 화면', () => !lock.isLocked() && /\/login/.test(win.webContents.getURL()) && !win.webContents.isLoading());
+  check('로그인이 지워진다', await js(win, `localStorage.getItem('tossa.accessToken')`) === null);
+  await js(win, `withyDesktop.lock.owner('7')`);
+  await see('다시 로그인하면 새로 묻기', /새로운|new 6/);
+  await press('/취소|Cancel/');
+  await until('걷힘', () => !page());
 }
 
 module.exports = { run: ctx => void run_(ctx) };

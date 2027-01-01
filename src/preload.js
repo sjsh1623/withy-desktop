@@ -82,8 +82,8 @@ contextBridge.exposeInMainWorld('withyDesktop', {
   /** 늘 true — 이 값이 있으면 웹은 데스크탑 앱 안이라고 안다. */
   isDesktopApp: true,
 
-  /** 껍데기 판 번호. 2 이상이면 아래 '셸 2', 3 이상이면 '셸 3'이 있다. */
-  shell: 3,
+  /** 껍데기 판 번호. 2 이상이면 아래 '셸 2', 3 이상이면 '셸 3', 4 이상이면 '셸 4'가 있다. */
+  shell: 4,
   /** 이 창이 무엇인지: 'main' | 'quick' | 'chat' | 'moa' */
   window: windowKind,
   platform: process.platform,
@@ -230,5 +230,28 @@ contextBridge.exposeInMainWorld('withyDesktop', {
   /** 이 창을 늘 맨 위에 둘지. 값을 안 주면 지금 값만 알려 준다. */
   onTop(next) {
     return ipcRenderer.invoke('withy:on-top', next);
+  },
+
+  // ── 셸 4 — 앱 잠금. 비밀번호는 껍데기 화면(lock.html)에서만 누르고 웹으로 오지 않는다 ──
+  lock: {
+    /** `{ v, on, bio, kind: 'touch' | null, after, hidePush, hideWidget }` */
+    get() {
+      return ipcRenderer.invoke('withy:lock-get');
+    },
+    /** 'setup' | 'change' | 'off' — 껍데기가 화면을 띄워 묻는다. */
+    open(what) {
+      ipcRenderer.send('withy:lock-open', String(what));
+    },
+    /** `{ bio?, after?: 60 | 300 | 1800, hidePush? }` */
+    set(patch) {
+      ipcRenderer.send('withy:lock-set', { bio: patch?.bio, after: patch?.after, hidePush: patch?.hidePush });
+    },
+    /** 지금 로그인한 사람. 다른 사람이 로그인하면 앞사람의 잠금을 지운다. */
+    owner(id) {
+      ipcRenderer.send('withy:lock-owner', String(id));
+    },
+    onChange(handler) {
+      return subscribe('withy:lock', handler);
+    },
   },
 });
