@@ -54,7 +54,7 @@ function dots(n, isBad) {
 
 function draw() {
   clearTimeout(ticker);
-  document.documentElement.toggleAttribute('data-light', s.mode !== 'lock');
+  document.documentElement.toggleAttribute('data-light', ['bio', 'done', 'forgot'].includes(step));   // 누르는 화면은 늘 어둡고, 고르는 화면은 희다
   document.documentElement.lang = s.lang;
   const h = text => { const e = el('h1', { textContent: text }); e.setAttribute('aria-live', 'polite'); return e; };
   const left = Math.ceil((s.until - Date.now()) / 1000);
@@ -74,7 +74,7 @@ function draw() {
       h(say('다음부터는 Touch ID로 열까요?', 'Open with Touch ID from now on?')),
       el('p', { textContent: err || say('지문을 못 알아볼 때만 비밀번호를 물어요', 'We’ll ask for the passcode only if that fails') }),
       el('div', { className: 'btns' },
-        button('main', say('Touch ID 사용', 'Use Touch ID'), async () => { err = await lock.bio() ? '' : say('Touch ID를 확인하지 못했어요. 다시 하거나 비밀번호만 쓸 수 있어요', 'Couldn’t confirm Touch ID. Try again or use the passcode only'); if (!err) step = 'done'; draw(); }),
+        button('main', say('Touch ID 사용', 'Use Touch ID'), async () => { err = await lock.bio() ? '' : say('Touch ID를 확인하지 못했어요. 다시 시도해 주세요', 'We couldn’t confirm Touch ID. Please try again'); if (!err) step = 'done'; draw(); }),
         button('plain', say('비밀번호만 사용', 'Passcode only'), () => { err = ''; step = 'done'; draw(); })),
     );
     return;

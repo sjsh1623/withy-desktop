@@ -5,30 +5,30 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
 <title>위디</title>
 <style>
-  :root { --bg: #26352f; --text: #fff; --sub: #a9b5af; --dot: #4a5a53; --on: #2fd08c; --bad: #ff8a93; --pill: rgba(255,255,255,.1); --pillText: #d5ddd9; }
+  :root { --bg: #353d4d; --text: #fff; --sub: #b0b8c1; --dot: #626b7c; --on: #fff; --bad: #ff8a93; --pill: rgba(255,255,255,.18); --pillText: #e5e8eb; }
   :root[data-light] { --bg: #fff; --text: #191f28; --sub: #6b7684; --dot: #e5e8eb; --on: #03b26c; --bad: #f04452; --pill: #f2f4f6; --pillText: #4e5968; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", sans-serif; user-select: none; -webkit-font-smoothing: antialiased; overflow: hidden; word-break: keep-all; }
   .drag { position: fixed; inset: 0 0 auto 0; height: 54px; -webkit-app-region: drag; }
   main { min-height: 100%; padding: 64px 24px 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-  h1 { margin: 0; font-size: 26px; line-height: 36px; font-weight: 700; letter-spacing: -.6px; outline: none; text-wrap: balance; }
-  p { margin: 12px 0 0; color: var(--sub); font-size: 15px; }
-  .dots { display: flex; gap: 18px; margin-top: 28px; }
-  .dots i { width: 16px; height: 16px; border-radius: 50%; background: var(--dot); }
+  h1 { margin: 0; font-size: 22px; line-height: 31px; font-weight: 600; letter-spacing: -.3px; outline: none; text-wrap: balance; }
+  p { white-space: pre-line; margin: 12px 0 0; color: var(--sub); font-size: 15px; }
+  .dots { display: flex; gap: 16px; margin-top: 24px; }
+  .dots i { width: 17px; height: 17px; border-radius: 50%; background: var(--dot); }
   .dots i.on { background: var(--on); }
   .dots.bad i { background: var(--bad); }
-  .note { min-height: 22px; margin-top: 18px; font-weight: 600; color: var(--bad); }
+  .note { min-height: 22px; margin-top: 16px; font-size: 14px; font-weight: 500; color: var(--bad); }
   .note.calm { color: var(--sub); }
   button { font: inherit; border: 0; cursor: pointer; -webkit-app-region: no-drag; }
   button:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
   .pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; }
-  .pill { min-height: 36px; padding: 0 16px; border-radius: 18px; background: var(--pill); color: var(--pillText); font-size: 14px; font-weight: 600; }
+  .pill { min-height: 32px; padding: 0 12px; border-radius: 8px; background: var(--pill); color: var(--pillText); font-size: 13px; font-weight: 600; }
   .pill:hover { filter: brightness(1.12); } :root[data-light] .pill:hover { filter: brightness(.97); }
   .btns { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 320px; margin-top: 32px; }
   .main { height: 52px; border-radius: 14px; background: #03b26c; color: #fff; font-size: 16px; font-weight: 600; }
-  .plain { height: 44px; border-radius: 14px; background: transparent; color: var(--sub); font-size: 15px; font-weight: 600; }
-  .main:hover { background: #02a262; } .plain:hover { background: var(--pill); }
+  .plain { height: 52px; border-radius: 14px; background: #e6f7f0; color: #029359; font-size: 16px; font-weight: 600; }
+  .main:hover { background: #02a262; } .plain:hover { background: #d6f1e5; }
 </style>
 </head>
 <body><div class="drag"></div><main id="m"></main><script src="lockPage.js"></script></body>
